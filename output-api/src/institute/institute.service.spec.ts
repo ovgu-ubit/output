@@ -113,19 +113,19 @@ describe('InstituteService', () => {
             await source.prepare();
         });
 
-        it('filters by alias and ranks matches by ancestor count, then by institute ID', async () => {
-            const institute = { id: 42, label: 'Institut A' };
+        it('ranks matching aliases by ancestor count, alias length, then institute ID', async () => {
+            const institute = { id: 42, label: 'Institut III' };
             const query = source.createQueryBuilder(AliasInstitute, 'alias');
             aliasRepository.createQueryBuilder.mockReturnValue(query);
-            jest.spyOn(query, 'getOne').mockResolvedValue({ alias: 'Institut A', element: institute });
+            jest.spyOn(query, 'getOne').mockResolvedValue({ alias: 'Institut III', element: institute });
 
-            await expect(firstValueFrom(service.findOrSave('Institut A, Fakultät B'))).resolves.toBe(institute);
+            await expect(firstValueFrom(service.findOrSave('Institut III, Fakultät B'))).resolves.toBe(institute);
 
             const [sql, params] = query.getQueryAndParameters();
             expect(sql).toContain(`WHERE $1 ILIKE CONCAT('%', "alias"."alias", '%')`);
             expect(sql).toContain('SELECT COUNT(*) FROM "institute_closure" "hierarchy" WHERE "hierarchy"."id_descendant" = "element"."id" AND "hierarchy"."id_ancestor" <> "element"."id"');
-            expect(sql).toContain('ORDER BY "institute_depth" DESC, "element"."id" ASC LIMIT 1');
-            expect(params).toEqual(['Institut A, Fakultät B']);
+            expect(sql).toContain('ORDER BY "institute_depth" DESC, CHAR_LENGTH("alias"."alias") DESC, "element"."id" ASC LIMIT 1');
+            expect(params).toEqual(['Institut III, Fakultät B']);
             expect(repository.findOne).not.toHaveBeenCalled();
         });
 

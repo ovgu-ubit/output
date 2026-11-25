@@ -98,6 +98,7 @@ export class InstituteService {
                 .where('hierarchy.id_descendant = element.id')
                 .andWhere('hierarchy.id_ancestor <> element.id'), 'institute_depth')
             .orderBy('institute_depth', 'DESC')
+            .addOrderBy('CHAR_LENGTH(alias.alias)', 'DESC')
             .addOrderBy('element.id', 'ASC')
             .limit(1)
             .getOne()) : of(null);
