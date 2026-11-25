@@ -1,7 +1,8 @@
 import { HttpException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { firstValueFrom } from 'rxjs';
+import { DataSource, EntityManager, getMetadataArgsStorage, ILike, Repository } from 'typeorm';
 
 import {  ApiErrorCode  } from '@output/interfaces';
 import { InstituteService } from './institute.service';
@@ -12,6 +13,10 @@ import { AliasInstitute } from './AliasInstitute.entity';
 import { AppConfigService } from '../config/app-config.service';
 import { AliasLookupService } from '../common/alias-lookup.service';
 import { EditLockOwnerStore } from '../common/edit-lock';
+
+class MetadataDataSource extends DataSource {
+    async prepare(): Promise<void> { await this.buildMetadatas(); }
+}
 
 describe('InstituteService', () => {
     let service: InstituteService;
@@ -42,6 +47,7 @@ describe('InstituteService', () => {
             save: jest.fn(),
         };
         aliasRepository = {
+            createQueryBuilder: jest.fn(),
             delete: jest.fn(),
             save: jest.fn(),
         };
@@ -87,13 +93,52 @@ describe('InstituteService', () => {
                 { provide: getRepositoryToken(AuthorPublication), useValue: pubAutRepository },
                 { provide: getRepositoryToken(Author), useValue: authorRepository },
                 { provide: getRepositoryToken(AliasInstitute), useValue: aliasRepository },
-                { provide: AliasLookupService, useValue: { findCanonicalElement: jest.fn() } },
+                AliasLookupService,
                 { provide: AppConfigService, useValue: configService },
                 { provide: DataSource, useValue: dataSource },
             ],
         }).compile();
 
         service = module.get(InstituteService);
+    });
+
+    describe('affiliation lookup', () => {
+        let source: MetadataDataSource;
+
+        beforeAll(async () => {
+            source = new MetadataDataSource({
+                type: 'postgres',
+                entities: getMetadataArgsStorage().tables.map(table => table.target as Function),
+            });
+            await source.prepare();
+        });
+
+        it('filters by alias and ranks matches by ancestor count, then by institute ID', async () => {
+            const institute = { id: 42, label: 'Institut A' };
+            const query = source.createQueryBuilder(AliasInstitute, 'alias');
+            aliasRepository.createQueryBuilder.mockReturnValue(query);
+            jest.spyOn(query, 'getOne').mockResolvedValue({ alias: 'Institut A', element: institute });
+
+            await expect(firstValueFrom(service.findOrSave('Institut A, Fakultät B'))).resolves.toBe(institute);
+
+            const [sql, params] = query.getQueryAndParameters();
+            expect(sql).toContain(`WHERE $1 ILIKE CONCAT('%', "alias"."alias", '%')`);
+            expect(sql).toContain('SELECT COUNT(*) FROM "institute_closure" "hierarchy" WHERE "hierarchy"."id_descendant" = "element"."id" AND "hierarchy"."id_ancestor" <> "element"."id"');
+            expect(sql).toContain('ORDER BY "institute_depth" DESC, "element"."id" ASC LIMIT 1');
+            expect(params).toEqual(['Institut A, Fakultät B']);
+            expect(repository.findOne).not.toHaveBeenCalled();
+        });
+
+        it('falls back to the complete affiliation as the label when no alias matches', async () => {
+            const faculty = { id: 12, label: 'Fakultät B' };
+            const query = source.createQueryBuilder(AliasInstitute, 'alias');
+            aliasRepository.createQueryBuilder.mockReturnValue(query);
+            jest.spyOn(query, 'getOne').mockResolvedValue(null);
+            repository.findOne.mockResolvedValue(faculty);
+
+            await expect(firstValueFrom(service.findOrSave('Fakultät B'))).resolves.toBe(faculty);
+            expect(repository.findOne).toHaveBeenCalledWith({ where: { label: ILike('Fakultät B') } });
+        });
     });
 
     it('combines institutes by merging hierarchy metadata and updating author affiliations', async () => {

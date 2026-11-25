@@ -89,10 +89,23 @@ export class InstituteService {
 
     public findOrSave(affiliation: string, _dry_run = false): Observable<Institute> {
         if (!affiliation) return of(null);
-        return from(this.aliasLookupService.findCanonicalElement<AliasInstitute, Institute>(this.aliasRepository, affiliation)).pipe(concatMap(match => {
-            const label = match?.label ?? affiliation;
-            return from(this.repository.findOne({ where: { label: ILike(label) } }));
-        }));
+
+        const query = this.aliasLookupService.buildAliasQuery(this.aliasRepository, affiliation);
+        const alias = query ? from(query
+            .addSelect(subQuery => subQuery
+                .select('COUNT(*)')
+                .from('institute_closure', 'hierarchy')
+                .where('hierarchy.id_descendant = element.id')
+                .andWhere('hierarchy.id_ancestor <> element.id'), 'institute_depth')
+            .orderBy('institute_depth', 'DESC')
+            .addOrderBy('element.id', 'ASC')
+            .limit(1)
+            .getOne()) : of(null);
+
+        return alias.pipe(concatMap(match => match?.element
+            ? of(match.element)
+            : from(this.repository.findOne({ where: { label: ILike(affiliation) } })),
+        ));
     }
 
     public async index(reporting_year: number | null, canReadNetCosts = false): Promise<InstituteIndex[]> {
