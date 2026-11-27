@@ -3,6 +3,7 @@ import { ActivatedRoute } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { of } from 'rxjs';
 import { StatisticsService } from '../../statistics.service';
+import { InstituteService } from 'src/app/services/entities/institute.service';
 import { StatisticsYearComponent } from './statistics-year.component';
 
 describe('StatisticsYearComponent', () => {
@@ -41,7 +42,8 @@ describe('StatisticsYearComponent', () => {
             open: vi.fn().mockName("MatSnackBar.open")
         };
 
-        component = new StatisticsYearComponent(route, statService as unknown as StatisticsService, snackBar as unknown as MatSnackBar);
+        const instituteService = { getComparisonLevels: () => of([0, 1, 2, 3]) } as InstituteService;
+        component = new StatisticsYearComponent(route, statService as unknown as StatisticsService, snackBar as unknown as MatSnackBar, instituteService);
         component.year = 2025;
     });
 
@@ -49,6 +51,28 @@ describe('StatisticsYearComponent', () => {
         component.loadData(true);
 
         expect(statService.locked).toHaveBeenCalledWith(2025, true, component.filter);
+    });
+
+    it('filters every chart by the selected comparison group and resets it when the level changes', () => {
+        component.filter = { locked: true };
+        statService.institute.mockReturnValue(of([{ id: 1, institute: 'OVGU (direkt)', value: 2 }]));
+        component.setInstituteLevel(2);
+
+        expect(statService.institute).toHaveBeenLastCalledWith(2025, false, { instituteLevel: 2, locked: true });
+        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, { locked: true });
+        component.applyFilter('Institut', 'OVGU (direkt)');
+        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, {
+            instituteLevel: 2, instituteGroupId: [1], locked: true,
+        });
+        component.applyAntiFilter('Institut', 'Unbekannt');
+        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, {
+            instituteLevel: 2, instituteGroupId: [1], notInstituteGroupId: [null], locked: true,
+        });
+
+        component.setInstituteLevel(1);
+        expect(component.filterChips).toEqual([]);
+        expect(statService.institute).toHaveBeenLastCalledWith(2025, false, { instituteLevel: 1, locked: true });
+        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, { locked: true });
     });
 
     it('shows euro values in boolean chart tooltips during cost mode', () => {

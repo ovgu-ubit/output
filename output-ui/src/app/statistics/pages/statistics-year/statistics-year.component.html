@@ -28,6 +28,18 @@
       <button mat-raised-button [class.primary-button]="this.chartDisplayMode === 'treemap'"
       [class.secondary-button]="this.chartDisplayMode !== 'treemap'" (click)="setChartDisplayMode('treemap')">Treemap</button>
     </div>
+    @let levels = comparisonLevels$ | async;
+    @if (levels?.length) {
+      <mat-form-field appearance="outline">
+        <mat-label>Vergleichsebene</mat-label>
+        <mat-select [value]="instituteLevel ?? -1" (selectionChange)="setInstituteLevel($event.value)">
+          <mat-option [value]="-1">Originalzuordnung</mat-option>
+          @for (level of levels; track level) {
+            <mat-option [value]="level">Ebene {{ level }}{{ level === 0 ? ' (Wurzeleinheiten)' : '' }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    }
     <mat-card [hidden]="this.hidden()">
       <mat-card-header>
         Filter aktiv

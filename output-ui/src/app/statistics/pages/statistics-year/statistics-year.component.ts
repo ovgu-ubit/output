@@ -1,9 +1,10 @@
-import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { Observable, map, merge } from 'rxjs';
+import { catchError, Observable, map, merge, of, Subscription } from 'rxjs';
 import { EChartsCoreOption } from 'echarts/core';
 import { StatisticsService } from 'src/app/statistics/statistics.service';
+import { InstituteService } from 'src/app/services/entities/institute.service';
 import {  FilterOptions  } from '@output/interfaces';
 
 type ChartDisplayMode = 'pie' | 'treemap';
@@ -32,8 +33,8 @@ type ChartBinding = {
   legendSeriesName?: string
 };
 
-type IncludedIdFilterKey = 'instituteId' | 'oaCatId' | 'contractId' | 'costCenterId' | 'pubTypeId' | 'publisherId';
-type ExcludedIdFilterKey = 'notInstituteId' | 'notOaCatId' | 'notContractId' | 'notCostCenterId' | 'notPubTypeId' | 'notPublisherId';
+type IncludedIdFilterKey = 'instituteId' | 'instituteGroupId' | 'oaCatId' | 'contractId' | 'costCenterId' | 'pubTypeId' | 'publisherId';
+type ExcludedIdFilterKey = 'notInstituteId' | 'notInstituteGroupId' | 'notOaCatId' | 'notContractId' | 'notCostCenterId' | 'notPubTypeId' | 'notPublisherId';
 
 type ChartClickEvent = {
   seriesName?: string,
@@ -83,7 +84,7 @@ type TreemapTooltipParams = {
   changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
-export class StatisticsYearComponent implements OnInit {
+export class StatisticsYearComponent implements OnInit, OnDestroy {
   private readonly chartStyles = window.getComputedStyle(document.body);
   private readonly chartBackgroundColor = this.chartStyles.getPropertyValue('background-color').trim();
   private readonly chartTextColor = this.chartStyles.getPropertyValue('color').trim() || '#333333';
@@ -234,17 +235,45 @@ export class StatisticsYearComponent implements OnInit {
 
   filter: FilterOptions = {};
   filterChips: FilterChip[] = [];
+  instituteLevel?: number;
+  readonly comparisonLevels$: Observable<number[]>;
+  private dataLoad?: Subscription;
 
-  constructor(private route: ActivatedRoute, private statService: StatisticsService, private _snackBar: MatSnackBar) { }
+  constructor(private route: ActivatedRoute, private statService: StatisticsService, private _snackBar: MatSnackBar,
+    instituteService: InstituteService) {
+    this.comparisonLevels$ = instituteService.getComparisonLevels().pipe(catchError(() => of([])));
+  }
 
   ngOnInit(): void {
     this.year = Number(this.route.snapshot.paramMap.get('year'));
     this.loadData(this.costs);
   }
 
+  ngOnDestroy(): void {
+    this.dataLoad?.unsubscribe();
+  }
+
+  setInstituteLevel(level: number): void {
+    const nextLevel = level === -1 ? undefined : level;
+    if (nextLevel === this.instituteLevel) return;
+
+    this.instituteLevel = nextLevel;
+    const instituteKeys: (keyof FilterOptions)[] = ['instituteId', 'notInstituteId', 'instituteGroupId', 'notInstituteGroupId'];
+    for (const key of instituteKeys) this.clearFilterKey(key);
+    this.filterChips = this.filterChips.filter(chip => !instituteKeys.includes(chip.key));
+    this.institutes = [];
+    this.instituteData = [];
+    this.refreshChartOptions();
+    this.loadData(this.costs);
+  }
+
   loadData(costs: boolean) {
+    this.dataLoad?.unsubscribe();
     this.costs = costs;
-    let ob$: Observable<any> = this.statService.corresponding(this.year, costs, this.filter).pipe(map(
+    const instituteFilter = this.instituteLevel === undefined ? this.filter : { ...this.filter, instituteLevel: this.instituteLevel };
+    const filter = this.filter.instituteGroupId?.length || this.filter.notInstituteGroupId?.length
+      ? instituteFilter : this.filter;
+    let ob$: Observable<any> = this.statService.corresponding(this.year, costs, filter).pipe(map(
       data => {
         this.correspondingData = data.map(entry => ({
           name: entry.corresponding === null ? 'Unbekannt' : (entry.corresponding ? 'Corresponding' : 'Keine Person der Einrichtung'),
@@ -253,7 +282,7 @@ export class StatisticsYearComponent implements OnInit {
         this.refreshChartOptions();
       }));
 
-    ob$ = merge(ob$, this.statService.locked(this.year, costs, this.filter).pipe(map(
+    ob$ = merge(ob$, this.statService.locked(this.year, costs, filter).pipe(map(
       data => {
         this.lockedData = data.map(entry => ({
           name: entry.locked ? 'Gesperrt' : 'Nicht gesperrt',
@@ -262,17 +291,27 @@ export class StatisticsYearComponent implements OnInit {
         this.refreshChartOptions();
       })));
 
-    ob$ = merge(ob$, this.statService.institute(this.year, costs, this.filter).pipe(map(
+    ob$ = merge(ob$, this.statService.institute(this.year, costs, instituteFilter).pipe(map(
       data => {
-        this.institutes = data.map(entry => ({ id: entry.id, label: entry.institute }));
-        this.instituteData = this.sortChartData(data.map(entry => ({
-          name: entry.institute ? entry.institute : 'Unbekannt',
-          value: Number(entry.value)
+        const labelCounts = new Map<string, number>();
+        for (const { institute } of data) {
+          const label = institute || 'Unbekannt';
+          labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+        }
+        this.institutes = data.map(({ id, institute }) => {
+          const label = institute || 'Unbekannt';
+          const needsId = this.instituteLevel !== undefined && id != null
+            && (label === 'Unbekannt' || labelCounts.get(label) > 1);
+          return { id, label: needsId ? `${label} [${id}]` : label };
+        });
+        this.instituteData = this.sortChartData(data.map((entry, index) => ({
+          name: this.institutes[index].label,
+          value: Number(entry.value),
         })));
         this.refreshChartOptions();
       })));
 
-    ob$ = merge(ob$, this.statService.oaCat(this.year, costs, this.filter).pipe(map(
+    ob$ = merge(ob$, this.statService.oaCat(this.year, costs, filter).pipe(map(
       data => {
         this.oaCategories = data.map(entry => ({ id: entry.id, label: entry.oa_cat }));
         this.oaCategoryData = this.sortChartData(data.map(entry => {
@@ -287,7 +326,7 @@ export class StatisticsYearComponent implements OnInit {
         this.refreshChartOptions();
       })));
 
-    ob$ = merge(ob$, this.statService.publisher(this.year, costs, this.filter).pipe(map(
+    ob$ = merge(ob$, this.statService.publisher(this.year, costs, filter).pipe(map(
       data => {
         this.publishers = data.map(entry => ({ id: entry.id, label: entry.publisher }));
         this.publisherData = this.sortChartData(data.map(entry => ({
@@ -297,7 +336,7 @@ export class StatisticsYearComponent implements OnInit {
         this.refreshChartOptions();
       })));
 
-    ob$ = merge(ob$, this.statService.pub_type(this.year, costs, this.filter).pipe(map(
+    ob$ = merge(ob$, this.statService.pub_type(this.year, costs, filter).pipe(map(
       data => {
         this.publicationTypes = data.map(entry => ({ id: entry.id, label: entry.pub_type }));
         this.publicationTypeData = this.sortChartData(data.map(entry => ({
@@ -307,7 +346,7 @@ export class StatisticsYearComponent implements OnInit {
         this.refreshChartOptions();
       })));
 
-    ob$ = merge(ob$, this.statService.contract(this.year, costs, this.filter).pipe(map(
+    ob$ = merge(ob$, this.statService.contract(this.year, costs, filter).pipe(map(
       data => {
         this.contracts = data.map(entry => ({ id: entry.id, label: entry.contract }));
         this.contractData = this.sortChartData(data.map(entry => ({
@@ -317,7 +356,7 @@ export class StatisticsYearComponent implements OnInit {
         this.refreshChartOptions();
       })));
 
-    ob$ = merge(ob$, this.statService.costCenter(this.year, costs, this.filter).pipe(map(
+    ob$ = merge(ob$, this.statService.costCenter(this.year, costs, filter).pipe(map(
       data => {
         this.costCenters = data.map(entry => ({ id: entry.id, label: entry.cost_center }));
         this.costCenterData = this.sortChartData(data.map(entry => ({
@@ -327,7 +366,7 @@ export class StatisticsYearComponent implements OnInit {
         this.refreshChartOptions();
       })));
 
-    ob$.subscribe({
+    this.dataLoad = ob$.subscribe({
       error: err => {
         this._snackBar.open(`Backend nicht erreichbar`, 'Oh oh!', {
           panelClass: [`danger-snackbar`],
@@ -549,7 +588,7 @@ export class StatisticsYearComponent implements OnInit {
 
   private getIncludedIdFilterKey(seriesName: string): IncludedIdFilterKey | undefined {
     if (seriesName === 'Institut') {
-      return 'instituteId';
+      return this.instituteLevel === undefined ? 'instituteId' : 'instituteGroupId';
     }
 
     if (seriesName === 'OA-Kategorie') {
@@ -578,7 +617,7 @@ export class StatisticsYearComponent implements OnInit {
 
   private getExcludedIdFilterKey(seriesName: string): ExcludedIdFilterKey | undefined {
     if (seriesName === 'Institut') {
-      return 'notInstituteId';
+      return this.instituteLevel === undefined ? 'notInstituteId' : 'notInstituteGroupId';
     }
 
     if (seriesName === 'OA-Kategorie') {

@@ -299,20 +299,21 @@ export class TableComponent<T extends Entity, E extends Entity> implements OnIni
     this.tableAction.combine(this.selection.selected, () => this.updateData());
   }
 
-  async showPubs?(id: number, field?: string) {
+  async showPubs?(id: number, field?: string, row?: T) {
     let filterkey = null;
     let date_filter;
+    const scope = row ? this.parent?.publicationFilterScope?.(row) : undefined;
     if (this.reporting_year) {
       date_filter = [{
         op: JoinOperation.AND,
         key: 'pub_date',
         comp: CompareOperation.GREATER_THAN,
-        value: (Number(this.reporting_year) - 1) + '-12-31 23:59:59'
+        value: (Number(this.reporting_year) - 1) + (scope ? '-12-31T23:59:59.999999Z' : '-12-31 23:59:59')
       }, {
         op: JoinOperation.AND,
         key: 'pub_date',
         comp: CompareOperation.SMALLER_THAN,
-        value: (Number(this.reporting_year) + 1) + '-01-01 00:00:00'
+        value: (Number(this.reporting_year) + 1) + (scope ? '-01-01T00:00:00Z' : '-01-01 00:00:00')
       }];
     } else {
       date_filter = [{
@@ -339,7 +340,8 @@ export class TableComponent<T extends Entity, E extends Entity> implements OnIni
             op: JoinOperation.AND,
             key: filterkey,
             comp: CompareOperation.EQUALS,
-            value: id
+            value: id,
+            ...(scope === 'direct' ? { include_sub_institutes: false } : {})
           }, ...date_filter]
         }
       }
@@ -444,6 +446,12 @@ export class TableComponent<T extends Entity, E extends Entity> implements OnIni
     this.tableData.resetPage();
     this.syncPaginators();
     this.cdr.markForCheck();
+  }
+
+  reloadFirstPage(): void {
+    this.selection.clear();
+    this.resetPage();
+    this.reloadData();
   }
 
   setViewConfig(viewConfig: ViewConfig) {

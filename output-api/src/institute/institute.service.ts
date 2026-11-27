@@ -6,7 +6,7 @@ import { DataSource, EntityManager, In, IsNull, LessThan, Repository, TreeReposi
 import {  InstituteIndex  } from '@output/interfaces';
 import { Author } from '../author/Author.entity';
 import { deleteAliasCollection, getProvidedOwnedCollection, LockableEntity, replaceAliasCollection, stripOwnedCollections } from '../common/abstract-entity.service';
-import { createEntityLockedHttpException, createNotFoundHttpException, createPersistenceHttpException } from '../common/api-error';
+import { createEntityLockedHttpException, createInvalidRequestHttpException, createNotFoundHttpException, createPersistenceHttpException } from '../common/api-error';
 import { EditLockOwnerStore, isExpiredEditLock, normalizeEditLockDate } from '../common/edit-lock';
 import { mergeEntities } from '../common/merge';
 import { AppConfigService } from '../config/app-config.service';
@@ -14,8 +14,9 @@ import { AuthorPublication } from '../publication/relations/AuthorPublication.en
 import { AliasInstitute } from './AliasInstitute.entity';
 import { Institute } from './Institute.entity';
 import { hasProvidedEntityId } from '../common/entity-id';
-import { IndexPage, ReportingYearIndexPageRequest } from '@output/interfaces';
+import { IndexPage, InstituteIndexPageRequest } from '@output/interfaces';
 import { paginateIndexSql } from '../common/index-page';
+import { instituteComparisonMaxDepthSql, instituteComparisonSql } from './institute-comparison.sql';
 
 const INSTITUTE_LOCK_SCOPE = 'institute';
 
@@ -112,8 +113,20 @@ export class InstituteService {
         return this.dataSource.query(query, parameters) as Promise<InstituteIndex[]>;
     }
 
-    public indexPage(request: ReportingYearIndexPageRequest, canReadNetCosts = false): Promise<IndexPage<InstituteIndex>> {
-        const { query, parameters } = this.buildIndexSql(request.reporting_year, canReadNetCosts);
+    public async comparisonLevels(): Promise<number[]> {
+        const [{ max_depth }] = await this.dataSource.query<{ max_depth: number | null }[]>(instituteComparisonMaxDepthSql);
+        return max_depth === null ? [] : Array.from({ length: max_depth + 1 }, (_, level) => level);
+    }
+
+    public async assertComparisonLevel(level: number): Promise<void> {
+        if (!Number.isInteger(level) || level < 0 || !(await this.comparisonLevels()).includes(level)) {
+            throw createInvalidRequestHttpException('Invalid institute comparison level.');
+        }
+    }
+
+    public async indexPage(request: InstituteIndexPageRequest, canReadNetCosts = false): Promise<IndexPage<InstituteIndex>> {
+        if (request.institute_level !== undefined) await this.assertComparisonLevel(request.institute_level);
+        const { query, parameters } = this.buildIndexSql(request.reporting_year, canReadNetCosts, request.institute_level);
         return paginateIndexSql<InstituteIndex>(
             (sql, values) => this.dataSource.query(sql, values), query, parameters,
             ['id', 'label', 'short_label', 'opus_id', 'author_count', 'author_count_total', 'sub_inst_count', 'pub_count', 'pub_count_corr', 'net_costs'],
@@ -121,22 +134,46 @@ export class InstituteService {
         );
     }
 
-    private buildIndexSql(reporting_year: number | null, canReadNetCosts: boolean) {
-        const parameters: Date[] = [];
+    private buildIndexSql(reporting_year: number | null, canReadNetCosts: boolean, instituteLevel?: number) {
+        const parameters: (Date | number)[] = [];
+        const comparison = instituteLevel !== undefined;
         let dateCondition: (publicationAlias: string) => string;
 
         if (reporting_year) {
             parameters.push(
                 new Date(Date.UTC(reporting_year, 0, 1, 0, 0, 0, 0)),
-                new Date(Date.UTC(reporting_year, 11, 31, 23, 59, 59, 999)),
+                comparison
+                    ? new Date(Date.UTC(reporting_year + 1, 0, 1))
+                    : new Date(Date.UTC(reporting_year, 11, 31, 23, 59, 59, 999)),
             );
-            dateCondition = (publicationAlias) => `${publicationAlias}.pub_date BETWEEN $1 AND $2`;
+            dateCondition = comparison
+                ? (publicationAlias) => `${publicationAlias}.delete_date IS NULL
+                    AND ${publicationAlias}.pub_date >= $1 AND ${publicationAlias}.pub_date < $2`
+                : (publicationAlias) => `${publicationAlias}.pub_date BETWEEN $1 AND $2`;
         } else {
-            dateCondition = (publicationAlias) => `${publicationAlias}.pub_date IS NULL
+            dateCondition = (publicationAlias) => `${comparison ? publicationAlias + '.delete_date IS NULL AND ' : ''}${publicationAlias}.pub_date IS NULL
                 AND ${publicationAlias}.pub_date_print IS NULL
                 AND ${publicationAlias}.pub_date_accepted IS NULL
                 AND ${publicationAlias}.pub_date_submitted IS NULL`;
         }
+
+        const membership = comparison ? 'institute_comparison' : 'institute_closure';
+        const comparisonCte = comparison ? `institute_comparison AS (${instituteComparisonSql(`$${parameters.push(instituteLevel)}`)}), ` : '';
+        const comparisonJoin = comparison ? `JOIN (
+                SELECT DISTINCT id_ancestor, direct FROM institute_comparison
+            ) comparison_group ON comparison_group.id_ancestor = institute.id` : '';
+        const label = comparison
+            ? "CASE WHEN comparison_group.direct THEN institute.label || ' (direkt)' ELSE institute.label END"
+            : 'institute.label';
+        const scope = comparison
+            ? ", CASE WHEN comparison_group.direct THEN 'direct' ELSE 'subtree' END AS comparison_scope"
+            : '';
+        const visibleRows = comparison
+            ? 'WHERE NOT comparison_group.direct OR direct_authors.author_count > 0 OR publication_stats.pub_count > 0'
+            : '';
+        const subInstituteCount = comparison
+            ? 'COUNT(DISTINCT eligible_descendants.descendant_id) FILTER (WHERE eligible_descendants.descendant_id <> eligible_descendants.institute_id)'
+            : 'GREATEST(COUNT(DISTINCT eligible_descendants.descendant_id) - 1, 0)';
 
         const costCtes = canReadNetCosts ? `,
             publication_cost AS (
@@ -168,7 +205,7 @@ export class InstituteService {
             : 'NULL::double precision';
 
         const query = `
-            WITH direct_authors AS (
+            WITH ${comparisonCte}direct_authors AS (
                 SELECT author_institute."instituteId" AS institute_id,
                     COUNT(DISTINCT author_institute."authorId")::integer AS author_count
                 FROM author_institutes_institute author_institute
@@ -177,7 +214,7 @@ export class InstituteService {
             eligible_descendants AS (
                 SELECT institute_closure.id_ancestor AS institute_id,
                     institute_closure.id_descendant AS descendant_id
-                FROM institute_closure
+                FROM ${membership} institute_closure
                 WHERE NOT EXISTS (
                     SELECT 1
                     FROM author_publication any_authorship
@@ -194,7 +231,7 @@ export class InstituteService {
             ),
             tree_stats AS (
                 SELECT eligible_descendants.institute_id,
-                    GREATEST(COUNT(DISTINCT eligible_descendants.descendant_id) - 1, 0)::integer AS sub_inst_count,
+                    (${subInstituteCount})::integer AS sub_inst_count,
                     COUNT(DISTINCT author_institute."authorId")::integer AS author_count_total
                 FROM eligible_descendants
                 LEFT JOIN author_institutes_institute author_institute
@@ -214,7 +251,7 @@ export class InstituteService {
                         THEN publication.id
                     END)::integer AS pub_count_corr,
                     ${netCostsSelect} AS net_costs
-                FROM institute_closure
+                FROM ${membership} institute_closure
                 LEFT JOIN author_publication
                     ON author_publication."instituteId" = institute_closure.id_descendant
                 LEFT JOIN publication
@@ -223,7 +260,7 @@ export class InstituteService {
                 GROUP BY institute_closure.id_ancestor
             )
             SELECT institute.id,
-                institute.label,
+                ${label} AS label,
                 institute.short_label,
                 institute.opus_id,
                 COALESCE(direct_authors.author_count, 0)::integer AS author_count,
@@ -231,11 +268,13 @@ export class InstituteService {
                 COALESCE(tree_stats.sub_inst_count, 0)::integer AS sub_inst_count,
                 COALESCE(publication_stats.pub_count, 0)::integer AS pub_count,
                 COALESCE(publication_stats.pub_count_corr, 0)::integer AS pub_count_corr,
-                publication_stats.net_costs
+                publication_stats.net_costs${scope}
             FROM institute
+            ${comparisonJoin}
             LEFT JOIN direct_authors ON direct_authors.institute_id = institute.id
             LEFT JOIN tree_stats ON tree_stats.institute_id = institute.id
             LEFT JOIN publication_stats ON publication_stats.institute_id = institute.id
+            ${visibleRows}
             ORDER BY institute.id`;
 
         return { query, parameters };

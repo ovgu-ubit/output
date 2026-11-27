@@ -4,18 +4,20 @@ import { Repository, SelectQueryBuilder } from 'typeorm';
 import {  FilterOptions, GROUP, HighlightOptions, STATISTIC, TIMEFRAME  } from '@output/interfaces';
 import { createForbiddenHttpException, createInvalidRequestHttpException } from '../common/api-error';
 import { InstituteService } from '../institute/institute.service';
+import { instituteComparisonSql } from '../institute/institute-comparison.sql';
 import { Publication } from '../publication/core/Publication.entity';
 import { addInvoiceAmounts } from '../invoice/invoice-costs';
 
 @Injectable()
 export class StatisticsService {
 
-    autPubSubQuery: (qb: SelectQueryBuilder<any>) => SelectQueryBuilder<any> = sq => {
+    autPubSubQuery = (sq: SelectQueryBuilder<any>, ordered = false): SelectQueryBuilder<any> => {
+        const order = ordered ? ' ORDER BY aut_pub.id' : '';
         return sq
             .select("p.id", "p_id")
-            .addSelect("array_agg(aut_pub.corresponding)", "corresponding")
-            .addSelect("array_agg(institute.label)", "institute")
-            .addSelect("array_agg(institute.id)", "institute_id")
+            .addSelect(`array_agg(aut_pub.corresponding${order})`, "corresponding")
+            .addSelect(`array_agg(institute.label${order})`, "institute")
+            .addSelect(`array_agg(institute.id${order})`, "institute_id")
             .from("publication", "p")
             .leftJoin('p.authorPublications', 'aut_pub')
             .leftJoin('aut_pub.institute', 'institute')
@@ -53,6 +55,25 @@ export class StatisticsService {
         let autPubAlready = false;
         const normalizedFilterOptions = await this.normalizeInstituteFilters(filterOptions);
         const highlightInstituteIds = await this.resolveHighlightInstituteIds(highlightOptions);
+        const instituteLevel = filterOptions?.instituteLevel;
+        const groupFilters = [
+            { ids: filterOptions?.instituteGroupId, parameter: 'includedInstituteGroups', predicate: 'IS NOT NULL' },
+            { ids: filterOptions?.notInstituteGroupId, parameter: 'excludedInstituteGroups', predicate: 'IS NULL' },
+        ];
+        for (const { ids } of groupFilters) {
+            if (ids !== undefined && (instituteLevel === undefined || !Array.isArray(ids)
+                || ids.some(id => id !== null && (!Number.isInteger(id) || id < 1 || id > 2147483647)))) {
+                throw createInvalidRequestHttpException('Institute group filters require a comparison level and valid institute IDs.');
+            }
+        }
+        if (instituteLevel !== undefined) await this.instituteService.assertComparisonLevel(instituteLevel);
+        const groupByFirstInstitute = by_entity.includes(GROUP.INSTITUTE_FIRST);
+        const groupByCorrespondingInstitute = by_entity.includes(GROUP.INSTITUTE_CORRESPONDING);
+        const compareFirst = instituteLevel !== undefined && groupByFirstInstitute;
+        const compareCorresponding = instituteLevel !== undefined
+            && (groupByCorrespondingInstitute || groupFilters.some(({ ids }) => ids?.length));
+        const firstInstituteId = '(array_remove(tmp.institute_id, NULL))[1]';
+        const correspondingInstituteId = 'tmp.institute_id[array_position(tmp.corresponding, true)]';
 
         if (timeframe === TIMEFRAME.CURRENT_YEAR) {
             query = this.addReportingYears(query, [reporting_year]);
@@ -128,22 +149,26 @@ export class StatisticsService {
                 .addOrderBy('locked')
         }
 
-        if (by_entity.includes(GROUP.INSTITUTE_FIRST)) {
+        if (groupByFirstInstitute) {
             autPubAlready = true;
             query = query
-                .addSelect("CASE WHEN array_length(array_remove(tmp.institute, NULL),1) is null THEN NULL ELSE (array_remove(tmp.institute, NULL))[1] END", 'institute_first')
-                .addSelect("CASE WHEN array_length(array_remove(tmp.institute_id, NULL),1) is null THEN NULL ELSE (array_remove(tmp.institute_id, NULL))[1] END", 'institute_first_id')
+                .addSelect(compareFirst
+                    ? this.comparisonLabel('first_group', 'first_institute')
+                    : '(array_remove(tmp.institute, NULL))[1]', 'institute_first')
+                .addSelect(compareFirst ? 'first_group.id_ancestor' : firstInstituteId, 'institute_first_id')
                 .addGroupBy("institute_first")
                 .addGroupBy("institute_first_id")
                 .addOrderBy("institute_first")
                 .addOrderBy("institute_first_id")
         }
 
-        if (by_entity.includes(GROUP.INSTITUTE_CORRESPONDING)) {
+        if (groupByCorrespondingInstitute) {
             autPubAlready = true;
             query = query
-                .addSelect("tmp.institute[array_position(tmp.corresponding, true)]", 'institute_corr')
-                .addSelect("tmp.institute_id[array_position(tmp.corresponding, true)]", 'institute_corr_id')
+                .addSelect(compareCorresponding
+                    ? this.comparisonLabel('corr_group', 'corr_institute')
+                    : 'tmp.institute[array_position(tmp.corresponding, true)]', 'institute_corr')
+                .addSelect(compareCorresponding ? 'corr_group.id_ancestor' : correspondingInstituteId, 'institute_corr_id')
                 .addGroupBy("institute_corr")
                 .addGroupBy("institute_corr_id")
                 .addOrderBy("institute_corr")
@@ -159,11 +184,34 @@ export class StatisticsService {
         }
 
         query = this.addStat(query, statistic === STATISTIC.NET_COSTS)
-        query = this.addFilter(query, autPubAlready, normalizedFilterOptions, highlightOptions, highlightInstituteIds)
+        const compareInstitutes = compareFirst || compareCorresponding;
+        query = this.addFilter(query, autPubAlready || compareInstitutes, normalizedFilterOptions, highlightOptions, highlightInstituteIds, compareInstitutes);
 
-        //console.log(query.getSql())
+        if (compareInstitutes) {
+            query.addCommonTableExpression(instituteComparisonSql(':instituteLevel'), 'institute_comparison')
+                .setParameter('instituteLevel', instituteLevel);
+        }
+        if (compareFirst) {
+            query.leftJoin('institute_comparison', 'first_group', `first_group.id_descendant = ${firstInstituteId}`)
+                .leftJoin('institute', 'first_institute', 'first_institute.id = first_group.id_ancestor');
+        }
+        if (compareCorresponding) {
+            query.leftJoin('institute_comparison', 'corr_group', `corr_group.id_descendant = ${correspondingInstituteId}`);
+            if (groupByCorrespondingInstitute) {
+                query.leftJoin('institute', 'corr_institute', 'corr_institute.id = corr_group.id_ancestor');
+            }
+            for (const { ids, parameter, predicate } of groupFilters) {
+                if (ids?.length) {
+                    query.andWhere(`array_position(CAST(:${parameter} AS integer[]), corr_group.id_ancestor) ${predicate}`, { [parameter]: ids });
+                }
+            }
+        }
 
         return query.getRawMany();
+    }
+
+    private comparisonLabel(groupAlias: string, instituteAlias: string): string {
+        return `CASE WHEN ${groupAlias}.direct THEN ${instituteAlias}.label || ' (direkt)' ELSE ${instituteAlias}.label END`;
     }
 
     private cloneFilterOptions(filterOptions?: FilterOptions) {
@@ -239,7 +287,7 @@ export class StatisticsService {
         return query//.orderBy('value', 'DESC');
     }
 
-    addFilter(query: SelectQueryBuilder<Publication>, autPubAlready: boolean, filterOptions?: FilterOptions, highlightOptions?: HighlightOptions, highlightInstituteIds?: number[] | null) {
+    addFilter(query: SelectQueryBuilder<Publication>, autPubAlready: boolean, filterOptions?: FilterOptions, highlightOptions?: HighlightOptions, highlightInstituteIds?: number[] | null, orderedAuthorships = false) {
         let autPub = autPubAlready;
         let innerJoin = false;
 
@@ -452,10 +500,13 @@ export class StatisticsService {
         }
 
         if (autPub) {
+            const authorships = orderedAuthorships
+                ? (subQuery: SelectQueryBuilder<Publication>) => this.autPubSubQuery(subQuery, true)
+                : this.autPubSubQuery;
             if (!innerJoin) query = query
-                .leftJoin(this.autPubSubQuery, 'tmp', 'tmp.p_id = publication.id')
+                .leftJoin(authorships, 'tmp', 'tmp.p_id = publication.id')
             else query = query
-                .innerJoin(this.autPubSubQuery, 'tmp', 'tmp.p_id = publication.id')
+                .innerJoin(authorships, 'tmp', 'tmp.p_id = publication.id')
         }
 
         return query;

@@ -1,4 +1,17 @@
 <app-breadcrump [path]="getLink()" [label]="getLabel()"></app-breadcrump>
+@let levels = comparisonLevels$ | async;
+@if (levels?.length) {
+  <mat-form-field appearance="outline">
+    <mat-label>Vergleichsebene</mat-label>
+    <mat-select [value]="indexOptions.institute_level ?? -1"
+      (selectionChange)="setInstituteLevel($event.value); table.reloadFirstPage()">
+      <mat-option [value]="-1">Alle Einheiten</mat-option>
+      @for (level of levels; track level) {
+        <mat-option [value]="level">Ebene {{ level }}{{ level === 0 ? ' (Wurzeleinheiten)' : '' }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+}
 <appTable [name]="this.getName()" [wide]=false [id_col]=2 [headers]="headers" [parent]="this" [icon]="'apartment'"
     #table nameSingle="Institut" [serviceClass]="this.instService" [formComponent]="this.formComponent"
     filter_key="institute_id">
