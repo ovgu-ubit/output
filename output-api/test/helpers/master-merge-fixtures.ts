@@ -10,7 +10,6 @@ import { AliasAuthorFirstName } from '../../src/author/AliasAuthorFirstName.enti
 import { AliasAuthorLastName } from '../../src/author/AliasAuthorLastName.entity';
 import { Institute } from '../../src/institute/Institute.entity';
 import { InstituteService } from '../../src/institute/institute.service';
-import { AliasInstitute } from '../../src/institute/AliasInstitute.entity';
 import { Funder } from '../../src/funder/Funder.entity';
 import { FunderService } from '../../src/funder/funder.service';
 import { AliasFunder } from '../../src/funder/AliasFunder.entity';
@@ -43,8 +42,7 @@ export interface MasterMergeFixture {
 
 export function masterMergeFixtures(source: DataSource, publications: PublicationService, config: AppConfigService): MasterMergeFixture[] {
     const aliases = new AliasLookupService();
-    const institutes = new InstituteService(source.manager, config, source.getRepository(AuthorPublication), source.getRepository(Author),
-        source.getRepository(AliasInstitute), aliases, source);
+    const institutes = new InstituteService(source.manager, config, source.getRepository(AuthorPublication), source.getRepository(Author), source);
     const authors = new AuthorService(source.getRepository(Author), institutes, source.getRepository(AuthorPublication),
         source.getRepository(AliasAuthorFirstName), source.getRepository(AliasAuthorLastName), config, aliases, source);
     const funders = new FunderService(source.getRepository(Funder), source.getRepository(AliasFunder), config, publications, aliases, source);

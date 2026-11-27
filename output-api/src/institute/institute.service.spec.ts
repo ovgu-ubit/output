@@ -2,7 +2,7 @@ import { HttpException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { firstValueFrom } from 'rxjs';
-import { DataSource, EntityManager, getMetadataArgsStorage, ILike, Repository } from 'typeorm';
+import { DataSource, EntityManager, getMetadataArgsStorage, Repository } from 'typeorm';
 
 import {  ApiErrorCode  } from '@output/interfaces';
 import { InstituteService } from './institute.service';
@@ -11,7 +11,6 @@ import { AuthorPublication } from '../publication/relations/AuthorPublication.en
 import { Author } from '../author/Author.entity';
 import { AliasInstitute } from './AliasInstitute.entity';
 import { AppConfigService } from '../config/app-config.service';
-import { AliasLookupService } from '../common/alias-lookup.service';
 import { EditLockOwnerStore } from '../common/edit-lock';
 
 class MetadataDataSource extends DataSource {
@@ -31,6 +30,7 @@ describe('InstituteService', () => {
     beforeEach(async () => {
         EditLockOwnerStore.clear();
         repository = {
+            createQueryBuilder: jest.fn(),
             find: jest.fn(),
             findOne: jest.fn(),
             save: jest.fn(),
@@ -47,7 +47,6 @@ describe('InstituteService', () => {
             save: jest.fn(),
         };
         aliasRepository = {
-            createQueryBuilder: jest.fn(),
             delete: jest.fn(),
             save: jest.fn(),
         };
@@ -92,8 +91,6 @@ describe('InstituteService', () => {
                 { provide: EntityManager, useValue: manager },
                 { provide: getRepositoryToken(AuthorPublication), useValue: pubAutRepository },
                 { provide: getRepositoryToken(Author), useValue: authorRepository },
-                { provide: getRepositoryToken(AliasInstitute), useValue: aliasRepository },
-                AliasLookupService,
                 { provide: AppConfigService, useValue: configService },
                 { provide: DataSource, useValue: dataSource },
             ],
@@ -113,31 +110,39 @@ describe('InstituteService', () => {
             await source.prepare();
         });
 
-        it('ranks matching aliases by ancestor count, alias length, then institute ID', async () => {
-            const institute = { id: 42, label: 'Institut III' };
-            const query = source.createQueryBuilder(AliasInstitute, 'alias');
-            aliasRepository.createQueryBuilder.mockReturnValue(query);
-            jest.spyOn(query, 'getOne').mockResolvedValue({ alias: 'Institut III', element: institute });
+        it('matches institute labels and aliases in the affiliation and ranks both by depth and match length', async () => {
+            const institute = { id: 42, label: 'Fakultät für Mathematik' };
+            const affiliation = 'Fakultät für Mathematik, Otto-von-Guericke-Universität Magdeburg';
+            const query = source.createQueryBuilder(Institute, 'institute');
+            repository.createQueryBuilder.mockReturnValue(query);
+            jest.spyOn(query, 'getOne').mockResolvedValue(institute);
 
-            await expect(firstValueFrom(service.findOrSave('Institut III, Fakultät B'))).resolves.toBe(institute);
+            await expect(firstValueFrom(service.findOrSave(affiliation))).resolves.toBe(institute);
 
             const [sql, params] = query.getQueryAndParameters();
-            expect(sql).toContain(`WHERE $1 ILIKE CONCAT('%', "alias"."alias", '%')`);
-            expect(sql).toContain('SELECT COUNT(*) FROM "institute_closure" "hierarchy" WHERE "hierarchy"."id_descendant" = "element"."id" AND "hierarchy"."id_ancestor" <> "element"."id"');
-            expect(sql).toContain('ORDER BY "institute_depth" DESC, CHAR_LENGTH("alias"."alias") DESC, "element"."id" ASC LIMIT 1');
-            expect(params).toEqual(['Institut III, Fakultät B']);
+            const label = `NULLIF(BTRIM("institute"."label"), '')`;
+            const labelMatches = `STRPOS(LOWER($1), LOWER(${label})) > 0`;
+            expect(sql).toContain('LEFT JOIN "alias_institute" "alias"');
+            expect(sql).toContain(`$1 ILIKE CONCAT('%', "alias"."alias", '%')`);
+            expect(sql).toContain(`WHERE "alias"."alias" IS NOT NULL OR ${labelMatches}`);
+            expect(sql).toContain(`GREATEST(CHAR_LENGTH("alias"."alias"), CASE WHEN ${labelMatches} THEN CHAR_LENGTH(${label}) END)`);
+            expect(sql).toContain('SELECT COUNT(*) FROM "institute_closure" "hierarchy" WHERE "hierarchy"."id_descendant" = "institute"."id" AND "hierarchy"."id_ancestor" <> "institute"."id"');
+            expect(sql).toContain('ORDER BY "institute_depth" DESC, "match_length" DESC, "institute"."id" ASC LIMIT 1');
+            expect(params).toEqual([affiliation]);
             expect(repository.findOne).not.toHaveBeenCalled();
         });
 
-        it('falls back to the complete affiliation as the label when no alias matches', async () => {
-            const faculty = { id: 12, label: 'Fakultät B' };
-            const query = source.createQueryBuilder(AliasInstitute, 'alias');
-            aliasRepository.createQueryBuilder.mockReturnValue(query);
+        it('returns null when neither a label nor an alias matches', async () => {
+            const query = source.createQueryBuilder(Institute, 'institute');
+            repository.createQueryBuilder.mockReturnValue(query);
             jest.spyOn(query, 'getOne').mockResolvedValue(null);
-            repository.findOne.mockResolvedValue(faculty);
 
-            await expect(firstValueFrom(service.findOrSave('Fakultät B'))).resolves.toBe(faculty);
-            expect(repository.findOne).toHaveBeenCalledWith({ where: { label: ILike('Fakultät B') } });
+            await expect(firstValueFrom(service.findOrSave('Unbekannte Einrichtung'))).resolves.toBeNull();
+        });
+
+        it('ignores an affiliation containing only whitespace', async () => {
+            await expect(firstValueFrom(service.findOrSave(' \t '))).resolves.toBeNull();
+            expect(repository.createQueryBuilder).not.toHaveBeenCalled();
         });
     });
 

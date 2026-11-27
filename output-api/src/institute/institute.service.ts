@@ -1,12 +1,11 @@
 import { invoiceAmountsSql } from '../invoice/invoice-costs';
 import { Injectable } from '@nestjs/common';
 import { InjectEntityManager, InjectRepository } from '@nestjs/typeorm';
-import { concatMap, from, Observable, of } from 'rxjs';
-import { DataSource, EntityManager, ILike, In, IsNull, LessThan, Repository, TreeRepository } from 'typeorm';
+import { from, Observable, of } from 'rxjs';
+import { DataSource, EntityManager, In, IsNull, LessThan, Repository, TreeRepository } from 'typeorm';
 import {  InstituteIndex  } from '@output/interfaces';
 import { Author } from '../author/Author.entity';
 import { deleteAliasCollection, getProvidedOwnedCollection, LockableEntity, replaceAliasCollection, stripOwnedCollections } from '../common/abstract-entity.service';
-import { AliasLookupService } from '../common/alias-lookup.service';
 import { createEntityLockedHttpException, createNotFoundHttpException, createPersistenceHttpException } from '../common/api-error';
 import { EditLockOwnerStore, isExpiredEditLock, normalizeEditLockDate } from '../common/edit-lock';
 import { mergeEntities } from '../common/merge';
@@ -28,8 +27,6 @@ export class InstituteService {
     constructor(@InjectEntityManager() private manager: EntityManager, private configService: AppConfigService,
         @InjectRepository(AuthorPublication) private pubAutRepository: Repository<AuthorPublication>,
         @InjectRepository(Author) private autRepository: Repository<Author>,
-        @InjectRepository(AliasInstitute) private aliasRepository: Repository<AliasInstitute>,
-        private aliasLookupService: AliasLookupService,
         private dataSource: DataSource) {
         this.repository = this.manager.getTreeRepository(Institute);
     }
@@ -88,25 +85,26 @@ export class InstituteService {
     }
 
     public findOrSave(affiliation: string, _dry_run = false): Observable<Institute> {
-        if (!affiliation) return of(null);
+        const search = affiliation?.trim();
+        if (!search) return of(null);
 
-        const query = this.aliasLookupService.buildAliasQuery(this.aliasRepository, affiliation);
-        const alias = query ? from(query
+        const label = "NULLIF(BTRIM(institute.label), '')";
+        const labelMatches = `STRPOS(LOWER(:affiliation), LOWER(${label})) > 0`;
+        const query = this.repository.createQueryBuilder('institute')
+            .leftJoin('institute.aliases', 'alias', ":affiliation ILIKE CONCAT('%', alias.alias, '%')")
+            .where(`alias.alias IS NOT NULL OR ${labelMatches}`, { affiliation: search })
+            .addSelect(`GREATEST(CHAR_LENGTH(alias.alias), CASE WHEN ${labelMatches} THEN CHAR_LENGTH(${label}) END)`, 'match_length')
             .addSelect(subQuery => subQuery
                 .select('COUNT(*)')
                 .from('institute_closure', 'hierarchy')
-                .where('hierarchy.id_descendant = element.id')
-                .andWhere('hierarchy.id_ancestor <> element.id'), 'institute_depth')
+                .where('hierarchy.id_descendant = institute.id')
+                .andWhere('hierarchy.id_ancestor <> institute.id'), 'institute_depth')
             .orderBy('institute_depth', 'DESC')
-            .addOrderBy('CHAR_LENGTH(alias.alias)', 'DESC')
-            .addOrderBy('element.id', 'ASC')
-            .limit(1)
-            .getOne()) : of(null);
+            .addOrderBy('match_length', 'DESC')
+            .addOrderBy('institute.id', 'ASC')
+            .limit(1);
 
-        return alias.pipe(concatMap(match => match?.element
-            ? of(match.element)
-            : from(this.repository.findOne({ where: { label: ILike(affiliation) } })),
-        ));
+        return from(query.getOne());
     }
 
     public async index(reporting_year: number | null, canReadNetCosts = false): Promise<InstituteIndex[]> {

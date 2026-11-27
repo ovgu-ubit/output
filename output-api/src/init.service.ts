@@ -6,10 +6,10 @@ import { Config } from "./config/Config.entity";
 import { Contract } from "./contract/Contract.entity";
 import { OA_Category } from "./oa_category/OA_Category.entity";
 import { Publisher } from "./publisher/Publisher.entity";
-import { AliasInstitute } from "./institute/AliasInstitute.entity";
 import { AliasPubType } from "./pub_type/AliasPubType.entity";
 import { AliasFunder } from "./funder/AliasFunder.entity";
 import { Institute } from "./institute/Institute.entity";
+import { type InstituteSeed, OVGU_INSTITUTE_SEED } from "./institute/ovgu-institute.seed";
 import { Publication } from "./publication/core/Publication.entity";
 import { Author } from "./author/Author.entity";
 import { Funder } from "./funder/Funder.entity";
@@ -33,7 +33,6 @@ export class InitService {
         @InjectRepository(PublicationType) protected publicationTypeRepository: Repository<PublicationType>,
         @InjectRepository(CostType) protected costTypeRepository: Repository<CostType>,
         @InjectRepository(Funder) protected funderRepository: Repository<Funder>,
-        @InjectRepository(Institute) protected instituteRepository: Repository<Institute>,
         @InjectRepository(CostCenter) protected costCenterRepository: Repository<CostCenter>,
         @InjectRepository(OA_Category) protected oaCategoryRepository: Repository<OA_Category>,
         @InjectRepository(GreaterEntity) protected greaterEntityRepository: Repository<GreaterEntity>,
@@ -41,7 +40,6 @@ export class InitService {
         @InjectRepository(PublisherDOI) protected publisherDOIRepository: Repository<PublisherDOI>,
         @InjectRepository(Contract) protected contractRepository: Repository<Contract>,
         @InjectRepository(Config) protected configRepository: Repository<Config>,
-        @InjectRepository(AliasInstitute) protected aliasInstRep: Repository<AliasInstitute>,
         @InjectRepository(AliasPublisher) protected aliasPublRep: Repository<AliasPublisher>,
         @InjectRepository(AliasPubType) protected aliasPubType: Repository<AliasPubType>,
         @InjectRepository(AliasFunder) protected aliasFunder: Repository<AliasFunder>,
@@ -439,7 +437,24 @@ export class InitService {
         await this.publisherDOIRepository.save(doi_prefixes.map(a => { return { publisher: publ, doi_prefix: a } }))
     }
 
-    addInst() {
+    async addInst() {
+        /*await this.dataSource.transaction(async (manager) => {
+            const repository = manager.getTreeRepository(Institute);
 
+            const saveInstitute = async (seed: InstituteSeed, parent?: Institute) => {
+                const institute = await repository.save({
+                    label: seed.label,
+                    short_label: seed.short_label,
+                    super_institute: parent,
+                    aliases: seed.aliases?.map(alias => ({ alias })),
+                });
+
+                for (const child of seed.children ?? []) {
+                    await saveInstitute(child, institute);
+                }
+            };
+
+            await saveInstitute(OVGU_INSTITUTE_SEED);
+        });*/
     }
 }
