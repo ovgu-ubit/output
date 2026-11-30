@@ -7,6 +7,7 @@ const FilterExpressionSchema = z.object({
     key: z.string().min(1),
     comp: z.enum(CompareOperation),
     value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.union([z.string(), z.number(), z.boolean()]))]),
+    include_sub_institutes: z.boolean().optional(),
 }).strict();
 
 const EndpointRequestSchema = z.object({
