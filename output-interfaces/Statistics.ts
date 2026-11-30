@@ -5,6 +5,8 @@ export interface FilterOptions {
     notInstituteId?: (number | null)[],
     directInstituteId?: number[],
     notDirectInstituteId?: number[],
+    /** Use the same single corresponding institute as the institute statistics. */
+    instituteAssignment?: 'corresponding',
     instituteLevel?: number,
     instituteGroupId?: (number | null)[],
     notInstituteGroupId?: (number | null)[],

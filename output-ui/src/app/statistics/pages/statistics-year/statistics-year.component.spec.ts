@@ -58,7 +58,7 @@ describe('StatisticsYearComponent', () => {
         expect(statService.locked).toHaveBeenCalledWith(2025, true, component.filter);
     });
 
-    it('filters every chart by the clicked institute ID and supports right-click exclusions', () => {
+    it('filters every chart by the displayed corresponding institute and supports right-click exclusions', () => {
         component.filter = { locked: true };
         const preventDefault = vi.fn();
         const branch = { seriesType: 'sunburst', data: { instituteId: 3, fullName: 'Fakultät für Mathematik' } };
@@ -66,16 +66,22 @@ describe('StatisticsYearComponent', () => {
             event: { event: { preventDefault } } };
         component.onChartClick(branch);
         for (const request of Object.values(statService)) {
-            expect(request).toHaveBeenLastCalledWith(2025, false, { instituteId: [3], locked: true });
+            expect(request).toHaveBeenLastCalledWith(2025, false, { instituteAssignment: 'corresponding', instituteId: [3], locked: true });
         }
 
         component.onChartContextMenu(child);
         expect(preventDefault).toHaveBeenCalled();
         for (const request of Object.values(statService)) {
-            expect(request).toHaveBeenLastCalledWith(2025, false, { instituteId: [3], notInstituteId: [5], locked: true });
+            expect(request).toHaveBeenLastCalledWith(2025, false, {
+                instituteAssignment: 'corresponding', instituteId: [3], notInstituteId: [5], locked: true,
+            });
         }
         component.removeFilter(component.filterChips.find(chip => chip.key === 'notInstituteId'));
-        expect(statService.instituteHierarchy).toHaveBeenLastCalledWith(2025, false, { instituteId: [3], locked: true });
+        expect(statService.instituteHierarchy).toHaveBeenLastCalledWith(2025, false, {
+            instituteAssignment: 'corresponding', instituteId: [3], locked: true,
+        });
+        component.removeFilter(component.filterChips.find(chip => chip.key === 'instituteId'));
+        expect(statService.instituteHierarchy).toHaveBeenLastCalledWith(2025, false, { locked: true });
     });
 
     it('applies the exact institute when the direct segment is clicked', () => {
@@ -84,13 +90,19 @@ describe('StatisticsYearComponent', () => {
         component.onChartClick(subtree);
         component.onChartClick(direct);
 
-        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, { directInstituteId: [3] });
+        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, {
+            instituteAssignment: 'corresponding', directInstituteId: [3],
+        });
         expect(component.filterChips).toEqual([{ key: 'directInstituteId', text: 'Institut: FMA (direkt)' }]);
 
         component.onChartContextMenu(direct);
-        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, { directInstituteId: [3], notDirectInstituteId: [3] });
+        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, {
+            instituteAssignment: 'corresponding', directInstituteId: [3], notDirectInstituteId: [3],
+        });
         component.onChartClick({ seriesType: 'sunburst', data: { instituteId: null, fullName: 'Unbekannt' } });
-        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, { instituteId: [null], notDirectInstituteId: [3] });
+        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, {
+            instituteAssignment: 'corresponding', instituteId: [null], notDirectInstituteId: [3],
+        });
     });
 
     it('builds a separate sunburst with children, direct assignments and unassigned publications', () => {

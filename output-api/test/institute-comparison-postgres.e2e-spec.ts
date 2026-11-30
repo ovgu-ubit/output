@@ -174,4 +174,32 @@ integration('Institute comparison on isolated PostgreSQL', () => {
             { notInstituteId: [medicine.id], notDirectInstituteId: [mathematics.id] }))
             .toEqual([expect.objectContaining({ value: 5 })]);
     });
+
+    it('uses the original corresponding assignment for both selection and exclusion', async () => {
+        const group = [GROUP.INSTITUTE_CORRESPONDING_ORIGINAL];
+        const time = TIMEFRAME.CURRENT_YEAR;
+        const matching = { instituteAssignment: 'corresponding' } as const;
+        const involved = await statistics.getPublicationStatistic(2026, STATISTIC.COUNT, group, time,
+            { instituteId: [informatics.id] });
+        expect(involved).toContainEqual(expect.objectContaining({ institute_corr_id: analysis.id, value: 1 }));
+        expect(await statistics.getPublicationStatistic(2026, STATISTIC.COUNT, group, time,
+            { ...matching, instituteId: [informatics.id] })).toEqual([]);
+
+        const filter = { ...matching, instituteId: [mathematics.id], notInstituteId: [informatics.id] };
+        const counts = await statistics.getPublicationStatistic(2026, STATISTIC.COUNT, group, time, filter);
+        expect(counts.map(row => [row.institute_corr_id, row.value])).toEqual([[analysis.id, 1], [mathematics.id, 1]]);
+        const costs = await statistics.getPublicationStatistic(2026, STATISTIC.NET_COSTS, [GROUP.LOCK], time,
+            filter, undefined, { canReadNetCosts: true });
+        expect(costs.map(row => Number(row.value))).toEqual([110]);
+
+        expect(await statistics.getPublicationStatistic(2026, STATISTIC.COUNT, group, time,
+            { ...matching, directInstituteId: [mathematics.id] }))
+            .toEqual([expect.objectContaining({ institute_corr_id: mathematics.id, value: 1 })]);
+        expect(await statistics.getPublicationStatistic(2026, STATISTIC.COUNT, group, time,
+            { ...matching, instituteId: [null] }))
+            .toEqual([expect.objectContaining({ institute_corr_id: null, value: 2 })]);
+        const withoutUnknown = await statistics.getPublicationStatistic(2026, STATISTIC.COUNT, [GROUP.LOCK], time,
+            { ...matching, notInstituteId: [null] });
+        expect(withoutUnknown).toEqual([expect.objectContaining({ value: 5 })]);
+    });
 });

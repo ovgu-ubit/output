@@ -8,6 +8,8 @@ import { instituteComparisonSql } from '../institute/institute-comparison.sql';
 import { Publication } from '../publication/core/Publication.entity';
 import { addInvoiceAmounts } from '../invoice/invoice-costs';
 
+const CORRESPONDING_INSTITUTE_ID = 'tmp.institute_id[array_position(tmp.corresponding, true)]';
+
 @Injectable()
 export class StatisticsService {
 
@@ -74,7 +76,6 @@ export class StatisticsService {
         const rollUpCorresponding = instituteLevel !== undefined && groupByCorrespondingInstitute && !originalCorrespondingInstitute;
         const compareCorresponding = rollUpCorresponding || (instituteLevel !== undefined && groupFilters.some(({ ids }) => ids?.length));
         const firstInstituteId = '(array_remove(tmp.institute_id, NULL))[1]';
-        const correspondingInstituteId = 'tmp.institute_id[array_position(tmp.corresponding, true)]';
 
         if (timeframe === TIMEFRAME.CURRENT_YEAR) {
             query = this.addReportingYears(query, [reporting_year]);
@@ -169,7 +170,7 @@ export class StatisticsService {
                 .addSelect(rollUpCorresponding
                     ? this.comparisonLabel('corr_group', 'corr_institute')
                     : 'tmp.institute[array_position(tmp.corresponding, true)]', 'institute_corr')
-                .addSelect(rollUpCorresponding ? 'corr_group.id_ancestor' : correspondingInstituteId, 'institute_corr_id')
+                .addSelect(rollUpCorresponding ? 'corr_group.id_ancestor' : CORRESPONDING_INSTITUTE_ID, 'institute_corr_id')
                 .addGroupBy("institute_corr")
                 .addGroupBy("institute_corr_id")
                 .addOrderBy("institute_corr")
@@ -198,7 +199,7 @@ export class StatisticsService {
                 .leftJoin('institute', 'first_institute', 'first_institute.id = first_group.id_ancestor');
         }
         if (compareCorresponding) {
-            query.leftJoin('institute_comparison', 'corr_group', `corr_group.id_descendant = ${correspondingInstituteId}`);
+            query.leftJoin('institute_comparison', 'corr_group', `corr_group.id_descendant = ${CORRESPONDING_INSTITUTE_ID}`);
             if (rollUpCorresponding) {
                 query.leftJoin('institute', 'corr_institute', 'corr_institute.id = corr_group.id_ancestor');
             }
@@ -298,6 +299,7 @@ export class StatisticsService {
     addFilter(query: SelectQueryBuilder<Publication>, autPubAlready: boolean, filterOptions?: FilterOptions, highlightOptions?: HighlightOptions, highlightInstituteIds?: number[] | null, orderedAuthorships = false) {
         let autPub = autPubAlready;
         let innerJoin = false;
+        const filterByCorrespondingInstitute = filterOptions?.instituteAssignment === 'corresponding';
 
         if (filterOptions?.corresponding) {
             innerJoin = true;
@@ -313,7 +315,16 @@ export class StatisticsService {
         } else if (filterOptions?.locked === false) {
             query = query.andWhere('publication.locked = :lock', { lock: false })
         }
-        if (filterOptions?.instituteId !== undefined) {
+        if (filterByCorrespondingInstitute) {
+            for (const [key, predicate] of [['instituteId', 'IS NOT NULL'], ['notInstituteId', 'IS NULL']] as const) {
+                const ids = filterOptions[key];
+                if (ids?.length) {
+                    autPub = true;
+                    query.andWhere(`array_position(CAST(:${key} AS integer[]), ${CORRESPONDING_INSTITUTE_ID}) ${predicate}`, { [key]: ids });
+                }
+            }
+        }
+        if (!filterByCorrespondingInstitute && filterOptions?.instituteId !== undefined) {
             autPub = true;
             innerJoin = true;
             if (filterOptions.instituteId.findIndex(e => e === null) !== -1) {
@@ -322,7 +333,7 @@ export class StatisticsService {
             }
             if (filterOptions.instituteId.length > 0) query = query.andWhere('tmp.institute_id::integer[] && ARRAY[:...instituteId]::integer[]', { instituteId: filterOptions.instituteId })
         }
-        if (filterOptions?.notInstituteId !== undefined) {
+        if (!filterByCorrespondingInstitute && filterOptions?.notInstituteId !== undefined) {
             autPub = true;
             //innerJoin = true;
             if (filterOptions.notInstituteId.findIndex(e => e === null) !== -1) {
@@ -508,7 +519,7 @@ export class StatisticsService {
         }
 
         if (autPub) {
-            const authorships = orderedAuthorships
+            const authorships = orderedAuthorships || filterByCorrespondingInstitute
                 ? (subQuery: SelectQueryBuilder<Publication>) => this.autPubSubQuery(subQuery, true)
                 : this.autPubSubQuery;
             if (!innerJoin) query = query

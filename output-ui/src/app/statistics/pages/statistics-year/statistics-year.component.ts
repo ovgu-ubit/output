@@ -253,7 +253,9 @@ export class StatisticsYearComponent implements OnInit, OnDestroy {
   loadData(costs: boolean) {
     this.dataLoad?.unsubscribe();
     this.costs = costs;
-    const filter = this.filter;
+    const hasInstituteFilter = this.filter.instituteId?.length || this.filter.notInstituteId?.length
+      || this.filter.directInstituteId?.length || this.filter.notDirectInstituteId?.length;
+    const filter: FilterOptions = hasInstituteFilter ? { ...this.filter, instituteAssignment: 'corresponding' } : this.filter;
     let ob$: Observable<any> = this.statService.corresponding(this.year, costs, filter).pipe(map(
       data => {
         this.correspondingData = data.map(entry => ({
