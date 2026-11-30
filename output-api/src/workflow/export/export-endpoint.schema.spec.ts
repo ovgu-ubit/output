@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import { ExportStrategy } from '@output/interfaces';
+import { CompareOperation, ExportStrategy, JoinOperation } from '@output/interfaces';
 import { validateExportWorkflow } from '../export-workflow.schema';
 import { parseExportEndpointRequest } from './export-endpoint.schema';
 
@@ -52,6 +52,7 @@ describe('Endpoint export validation', () => {
     it.each([null, [], { filter: null }, { filter: {} }, { paths: 'test' }, { mapping: '$' },
         { filter: { expressions: [{ op: 99, key: 'title', comp: 0, value: 'test' }] } },
         { filter: { expressions: [{ op: 0, key: 'title', comp: 0 }] } },
+        { filter: { expressions: [{ op: 0, key: 'institute_id', comp: 1, value: 42, include_sub_institutes: 'false' }] } },
     ])('rejects invalid request %p', body => {
         expect(() => parseExportEndpointRequest(body)).toThrow(HttpException);
     });
@@ -62,5 +63,17 @@ describe('Endpoint export validation', () => {
             { op: 0, key: 'title', comp: 5, value: ['a', 'b'] },
         ] }, paths: ['selected'] };
         expect(parseExportEndpointRequest(body)).toEqual(body);
+    });
+
+    it.each([false, true])('preserves include_sub_institutes: %p in the export filter', include_sub_institutes => {
+        const filter = { expressions: [{
+            op: JoinOperation.AND,
+            key: 'institute_id_corr',
+            comp: CompareOperation.EQUALS,
+            value: 42,
+            include_sub_institutes,
+        }] };
+
+        expect(parseExportEndpointRequest({ filter }).filter).toEqual(filter);
     });
 });

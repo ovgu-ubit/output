@@ -78,6 +78,9 @@
               <mat-error>{{ getValueErrorMessage(i) }}</mat-error>
             </mat-form-field>
           }
+          @if (isInstituteIdFilter(filter)) {
+            <mat-checkbox formControlName="include_sub_institutes">Unterinstitute einbeziehen</mat-checkbox>
+          }
           @if (i!==0) {
             <mat-icon (click)="deleteRow(i)">
             delete_forever</mat-icon>

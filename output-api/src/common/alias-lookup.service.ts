@@ -56,7 +56,7 @@ export class AliasLookupService {
         return query.getMany();
     }
 
-    private buildAliasQuery<TAlias>(
+    public buildAliasQuery<TAlias>(
         repository: Repository<TAlias>,
         searchLabels: string | string[],
     ): SelectQueryBuilder<TAlias> | null {

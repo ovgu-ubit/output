@@ -103,6 +103,7 @@ export class FilterViewComponent implements OnInit {
         const filter = this.getFiltersControls()[i];
         filter.get('join_operator').setValue(e.op)
         filter.get('field').setValue(this.getCanonicalFilterKey(e.key))
+        filter.get('include_sub_institutes').setValue(e.include_sub_institutes !== false);
         filter.get('compare_operator').setValue(e.comp)
         this.normalizeCompareOperator(filter)
         filter.get('value').setValue(this.getFormValue(e.value))
@@ -133,11 +134,13 @@ export class FilterViewComponent implements OnInit {
         compare_operator: ['', Validators.required],
         value: [''],
       });
+    filterForm.addControl('include_sub_institutes', this.formBuilder.control(true));
     const valueControl = filterForm.get('value');
     valueControl.setValidators([this.valueRequiredValidator, this.filterValueValidator(filterForm)]);
     filterForm.get('compare_operator').setValue(this.compareOps[0].op)
     valueControl.updateValueAndValidity({ emitEvent: false });
     filterForm.get('field').valueChanges.subscribe(() => {
+      filterForm.get('include_sub_institutes').setValue(true);
       this.normalizeCompareOperator(filterForm);
       valueControl.updateValueAndValidity({ emitEvent: false });
     });
@@ -197,7 +200,10 @@ export class FilterViewComponent implements OnInit {
         op: filter.get('join_operator').value && filter.get('join_operator').value !== 'null' ? filter.get('join_operator').value : JoinOperation.AND,
         key: field,
         comp: compareOperator,
-        value: this.getValue(field, filter.get('value').value, compareOperator)
+        value: this.getValue(field, filter.get('value').value, compareOperator),
+        ...(this.isInstituteIdFilter(filter) && filter.get('include_sub_institutes').value === false
+          ? { include_sub_institutes: false }
+          : {})
       }
       res.expressions.push(expression)
     }
@@ -216,6 +222,11 @@ export class FilterViewComponent implements OnInit {
   }
 
   isTag(idx: number) { return this.getFiltersControls()[idx].get('field').value === 'tag_id'; }
+
+  isInstituteIdFilter(filter: FormGroup): boolean {
+    const field = filter.get('field').value;
+    return field === 'institute_id' || field === 'institute_id_corr';
+  }
 
   getValue(key, value, compareOperator?: CompareOperation): any {
     if (compareOperator === CompareOperation.IN) return this.getListValue(key, value);

@@ -1,13 +1,20 @@
 import { ReportingYearIndexPageRequestDto, IndexPageDto } from '../common/dto/index-page.dto';
 import { Body, Controller, Delete, Get, Post, Put, Query, Param, UseGuards, Req } from "@nestjs/common";
-import { ApiBody, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiPropertyOptional, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { IsInt, Min, ValidateIf } from 'class-validator';
 import { Request } from "express";
 import { InstituteService } from "./institute.service";
-import {  InstituteIndex  } from '@output/interfaces';
+import { InstituteIndex, InstituteIndexPageRequest } from '@output/interfaces';
 import { Institute } from "./Institute.entity";
 import { AccessGuard } from "../authorization/access.guard";
 import { Permissions } from "../authorization/permission.decorator";
 import { assertCreateRequestHasNoId } from "../common/entity-id";
+
+class InstituteIndexPageRequestDto extends ReportingYearIndexPageRequestDto implements InstituteIndexPageRequest {
+    @ApiPropertyOptional({ minimum: 0, description: 'Comparison level measured from the root (level 0).' })
+    @ValidateIf((_, value) => value !== undefined) @IsInt() @Min(0)
+    institute_level?: number;
+}
 
 @Controller("institute")
 @ApiTags("institute")
@@ -18,7 +25,7 @@ export class InstituteController {
     @Post('index-page')
     @UseGuards(AccessGuard)
     @ApiResponse({ status: 201, type: IndexPageDto, description: 'Filtered, sorted index page. The reporting year scopes aggregate values.' })
-    indexPage(@Body() body: ReportingYearIndexPageRequestDto, @Req() request: Request) {
+    indexPage(@Body() body: InstituteIndexPageRequestDto, @Req() request: Request) {
         return this.instService.indexPage(body, !!request?.['user']?.['read']);
     }
 
@@ -36,6 +43,13 @@ export class InstituteController {
     @UseGuards(AccessGuard)
     async index(@Query('reporting_year') reporting_year: number, @Req() request: Request): Promise<InstituteIndex[]> {
         return await this.instService.index(reporting_year, request['user'] ? request['user']['read'] : false);
+    }
+
+    @Get('comparison-levels')
+    @UseGuards(AccessGuard)
+    @ApiResponse({ status: 200, type: Number, isArray: true })
+    comparisonLevels() {
+        return this.instService.comparisonLevels();
     }
 
     @Get('/:id')

@@ -39,7 +39,7 @@ describe('Index rendering samples', () => {
                         { provide: ConfigService, useValue: { get: (key: string) => of({ value: key === 'pub_index_columns'
                             ? { title: true, doi: true, authors_inst: true, publisher: true, status: true, net_costs: true }
                             : key === 'reporting_year' ? 2026 : 'Test' }).pipe(delay(0)) } },
-                        { provide: InstituteService, useValue: { indexPage, delete: deleteEntity } },
+                        { provide: InstituteService, useValue: { indexPage, delete: deleteEntity, getComparisonLevels: () => of([]) } },
                         { provide: PublicationService, useValue: { indexPage, delete: deleteEntity } },
                         { provide: StatusService, useValue: { getAll: () => of([]) } },
                         { provide: EnrichService, useValue: { getEnrichs: () => of([]) } },

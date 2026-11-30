@@ -466,9 +466,9 @@ export class PublicationIndexService {
             if (expr.key === 'institute_id' || expr.key === 'institute_id_corr') {
                 const instituteIds = this.normalizeIntegerValues(expr.value, expr.key);
                 compareOperation = CompareOperation.IN;
-                filterValue = instituteIds.length > 0
+                filterValue = instituteIds.length > 0 && expr.include_sub_institutes !== false
                     ? await this.instService.findInstituteIdsIncludingSubInstitutes(instituteIds)
-                    : [];
+                    : instituteIds;
             }
 
             const predicate = this.buildFilterPredicate(expr.key, compareOperation, filterValue, `filter_${filterIndex}`, filterContext);

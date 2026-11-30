@@ -50,6 +50,19 @@
     </mat-card>
 
   </div>
+  <section class="institute-hierarchy" aria-labelledby="institute-hierarchy-heading">
+    <h2 id="institute-hierarchy-heading">Institutshierarchie (Corresponding)</h2>
+    @if (instituteHierarchyOptions) {
+      <p>Mit Linksklick nach dem Corresponding-Institut filtern, mit Rechtsklick ausschließen.</p>
+      @if (instituteHierarchyUsesAbsoluteCosts) {
+        <p>Die Segmentgröße zeigt den Betrag ohne Vorzeichen. Der Tooltip zeigt die vorzeichenbehaftete Summe.</p>
+      }
+      <div echarts [options]="instituteHierarchyOptions" (chartClick)="onChartClick($event)"
+        (chartContextMenu)="onChartContextMenu($event)" class="institute-sunburst"></div>
+    } @else {
+      <p role="status">{{ instituteHierarchyStatus }}</p>
+    }
+  </section>
   <div style="display: flex;flex-flow: row wrap;">
     @for (chart of charts; track chart) {
       <div echarts [options]="chart.options"

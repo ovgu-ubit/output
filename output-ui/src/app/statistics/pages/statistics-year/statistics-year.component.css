@@ -3,3 +3,13 @@
     flex: 1 1 420px;
     min-width: 320px;
 }
+
+.institute-hierarchy {
+    min-width: 0;
+}
+
+.institute-sunburst {
+    height: clamp(300px, 65vw, 540px);
+    max-width: 850px;
+    margin-inline: auto;
+}

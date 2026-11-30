@@ -249,6 +249,23 @@ describe('TableComponent', () => {
         }) }));
     });
 
+    it('opens a direct comparison row with an exact institute and UTC year filter', async () => {
+        const { component } = createComponent();
+        component.filter_key = 'institute_id';
+        component.reporting_year = 2026;
+        component.parent = { buttons: [], publicationFilterScope: () => 'direct' };
+
+        await component.showPubs(42, 'pub_count_corr', { id: 42 });
+
+        expect((component as any).store.dispatch).toHaveBeenLastCalledWith(setViewConfig({ viewConfig: expect.objectContaining({
+            filter: { filter: { expressions: [
+                expect.objectContaining({ key: 'institute_id_corr', value: 42, include_sub_institutes: false }),
+                expect.objectContaining({ key: 'pub_date', value: '2025-12-31T23:59:59.999999Z' }),
+                expect.objectContaining({ key: 'pub_date', value: '2027-01-01T00:00:00Z' }),
+            ] } },
+        }) }));
+    });
+
     for (const filter of ['contract_id', 'cost_center_id', 'cost_type_id'] as const) {
         it(`creates independent invoice links for ${filter} without changing publication state`, () => {
             const { component } = createComponent();

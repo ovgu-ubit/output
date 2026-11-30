@@ -75,6 +75,11 @@ export interface InstituteIndex {
     /** Gross costs: booking amount per invoice, otherwise items including VAT. Legacy field name. */
     net_costs?: number;
 	sub_inst_count: number;
+    comparison_scope?: 'direct' | 'subtree';
+}
+
+export interface InstituteIndexPageRequest extends ReportingYearIndexPageRequest {
+    institute_level?: number;
 }
 export interface ContractIndex extends Partial<InvoiceCounts> {
 	id: number;

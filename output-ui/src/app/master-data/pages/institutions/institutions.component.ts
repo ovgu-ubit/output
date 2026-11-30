@@ -1,7 +1,8 @@
-import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { catchError, of } from 'rxjs';
 import { TableButton, TableHeader, TableParent } from 'src/app/table/table.interface';
 import { InstituteService } from 'src/app/services/entities/institute.service';
-import {  InstituteIndex  } from '@output/interfaces';
+import { InstituteIndex, InstituteIndexPageRequest } from '@output/interfaces';
 import { InstituteFormComponent } from '../../../form/institute-form/institute-form.component';
 
 @Component({
@@ -11,7 +12,7 @@ import { InstituteFormComponent } from '../../../form/institute-form/institute-f
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
-export class InstitutionsComponent implements TableParent<InstituteIndex>, OnInit {
+export class InstitutionsComponent implements TableParent<InstituteIndex> {
   buttons: TableButton[] = [
   ];
 
@@ -30,9 +31,17 @@ export class InstitutionsComponent implements TableParent<InstituteIndex>, OnIni
     { colName: 'net_costs', colTitle: 'Kosten (brutto)', type: 'euro' },
   ];
 
+  readonly comparisonLevels$ = this.instService.getComparisonLevels().pipe(catchError(() => of([])));
+  indexOptions: Pick<InstituteIndexPageRequest, 'institute_level'> = {};
+
   constructor(public instService: InstituteService) { }
 
-  ngOnInit(): void {
+  setInstituteLevel(level: number): void {
+    this.indexOptions = level === -1 ? {} : { institute_level: level };
+  }
+
+  publicationFilterScope(row: InstituteIndex) {
+    return row.comparison_scope;
   }
 
   getName() {

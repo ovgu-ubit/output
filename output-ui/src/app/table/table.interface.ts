@@ -9,6 +9,7 @@ export interface TableParent<T> {
   /** Notify the table when asynchronous actions change rows, buttons or configuration. */
   viewChanges$?: Observable<void>;
   loadPage?: ((request: IndexPageRequest<string>, reportingYear: number | null) => Observable<IndexPage<T>>),
+  publicationFilterScope?: (row: T) => 'direct' | 'subtree' | undefined;
   indexOptions?:any;
   not_editable?:boolean;
   not_selectable?:boolean;
