@@ -13,21 +13,25 @@ function createRepository() {
 }
 
 function createRepositories() {
-    return Array.from({ length: 20 }, createRepository) as InitRepositories;
+    return Array.from({ length: 18 }, createRepository) as InitRepositories;
 }
 
 function createService(dataSourceOverrides: Partial<DataSource> = {}) {
+    const instituteRepository = createRepository();
+    const getTreeRepository = jest.fn().mockReturnValue(instituteRepository);
     const dataSource = {
         migrations: [{ name: "InitialMigration", timestamp: 1 }],
         synchronize: jest.fn().mockResolvedValue(undefined),
         query: jest.fn().mockResolvedValue(undefined),
         runMigrations: jest.fn().mockResolvedValue([{ name: "InitialMigration" }]),
+        transaction: jest.fn(async (run) => run({ getTreeRepository })),
         ...dataSourceOverrides,
     } as unknown as DataSource;
 
     return {
         dataSource,
         service: new InitService(dataSource, ...createRepositories()),
+        instituteRepository,
     };
 }
 
@@ -60,5 +64,13 @@ describe("InitService", () => {
         await expect(service.init()).rejects.toThrow("No migrations were loaded");
 
         expect(dataSource.runMigrations).not.toHaveBeenCalled();
+    });
+
+    it("skips OVGU institute seeding during initialization by default", async () => {
+        const { instituteRepository, service } = createService();
+
+        await service.init();
+
+        expect(instituteRepository.save).not.toHaveBeenCalled();
     });
 });

@@ -42,4 +42,19 @@ describe('StatisticsService', () => {
             filterOptions: { costCenterId: [3] }
         });
     });
+
+    it('requests original corresponding institutes while preserving comparison filters', () => {
+        const post = vi.fn().mockReturnValue(of([{ institute_corr: 'FMA', institute_corr_id: 3, value: '12.50' }]));
+        const service = new StatisticsService({ post } as unknown as HttpClient,
+            { getValue: () => 'http://api/' } as unknown as RuntimeConfigService);
+        const filter = { instituteLevel: 2, instituteGroupId: [5] };
+
+        service.instituteHierarchy(2026, true, filter).subscribe(data => {
+            expect(data).toEqual([{ id: 3, institute: 'FMA', value: 12.50 }]);
+        });
+        expect(post).toHaveBeenCalledWith('http://api/statistics/publication_statistic', {
+            year: 2026, statistic: STATISTIC.NET_COSTS, group: [GROUP.INSTITUTE_CORRESPONDING_ORIGINAL],
+            timeframe: TIMEFRAME.CURRENT_YEAR, filterOptions: filter,
+        });
+    });
 });

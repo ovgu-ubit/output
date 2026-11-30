@@ -186,7 +186,7 @@
                   {{d[col.colName]}}
                   @if (d[col.colName]!=0) {
                     <button mat-icon-button matTooltip="Publikationen anzeigen"
-                      (click)="this.showPubs(d['id'], col.colName)" [matTooltipShowDelay]="800">
+                      (click)="this.showPubs(d['id'], col.colName, d)" [matTooltipShowDelay]="800">
                       <mat-icon>remove_red_eye</mat-icon></button>
                     }
                     @if (d[col.colName]==0) {

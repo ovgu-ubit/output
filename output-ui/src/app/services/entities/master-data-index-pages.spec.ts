@@ -45,4 +45,17 @@ describe('Master-data page requests', () => {
         expect(request.request.withCredentials).toBe(true);
         request.flush(response);
     });
+
+    it('loads hierarchy levels and sends level 0 with the paginated institute query', () => {
+        const service = TestBed.inject(InstituteService);
+        service.getComparisonLevels().subscribe(levels => expect(levels).toEqual([0, 1, 2, 3]));
+        const levelsRequest = http.expectOne('http://localhost/institute/comparison-levels');
+        expect(levelsRequest.request.method).toBe('GET');
+        levelsRequest.flush([0, 1, 2, 3]);
+
+        service.indexPage({ page: 0, page_size: 10, reporting_year: 2026 }, { institute_level: 0 }).subscribe();
+        const pageRequest = http.expectOne('http://localhost/institute/index-page');
+        expect(pageRequest.request.body).toEqual({ page: 0, page_size: 10, reporting_year: 2026, institute_level: 0 });
+        pageRequest.flush({ items: [], total: 0, page: 0, page_size: 10 });
+    });
 });

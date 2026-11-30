@@ -1,8 +1,15 @@
 export interface FilterOptions {
     corresponding?: boolean,
     locked?: boolean,
-    instituteId?: number[],
-    notInstituteId?: number[],
+    instituteId?: (number | null)[],
+    notInstituteId?: (number | null)[],
+    directInstituteId?: number[],
+    notDirectInstituteId?: number[],
+    /** Use the same single corresponding institute as the institute statistics. */
+    instituteAssignment?: 'corresponding',
+    instituteLevel?: number,
+    instituteGroupId?: (number | null)[],
+    notInstituteGroupId?: (number | null)[],
     publisherId?: number[],
     notPublisherId?: number[],
     contractId?: number[],
@@ -36,7 +43,8 @@ export enum GROUP {
     OA_CATEGORY,
     LOCK,
     GREATER_ENTITY,
-    COST_CENTER
+    COST_CENTER,
+    INSTITUTE_CORRESPONDING_ORIGINAL
 }
 
 export enum STATISTIC {

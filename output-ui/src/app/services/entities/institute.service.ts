@@ -1,4 +1,4 @@
-import { IndexPage, ReportingYearIndexPageRequest } from '@output/interfaces';
+import { IndexPage, InstituteIndexPageRequest } from '@output/interfaces';
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import {  InstituteIndex  } from '@output/interfaces';
@@ -18,10 +18,14 @@ export class InstituteService implements IndexEntityService<Institute,InstituteI
   }
 
 
-  public indexPage(request: ReportingYearIndexPageRequest) {
+  public indexPage(request: InstituteIndexPageRequest, options?: Pick<InstituteIndexPageRequest, 'institute_level'>) {
     return this.http.post<IndexPage<InstituteIndex>>(
-      this.runtimeConfigService.getValue('api') + 'institute/index-page', request, { withCredentials: true },
+      this.runtimeConfigService.getValue('api') + 'institute/index-page', { ...request, ...options }, { withCredentials: true },
     );
+  }
+
+  public getComparisonLevels() {
+    return this.http.get<number[]>(this.runtimeConfigService.getValue('api') + 'institute/comparison-levels', { withCredentials: true });
   }
 
   public getOne(id:number) {

@@ -109,6 +109,7 @@ export class SearchFilterExpression {
     key: string;
     comp: CompareOperation;
     value: SearchFilterValue;
+    include_sub_institutes?: boolean;
 }
 
 export enum CompareOperation {

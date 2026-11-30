@@ -19,6 +19,7 @@ const SearchFilterExpressionSchema = z.object({
   key: NonEmptyStringSchema,
   comp: z.nativeEnum(CompareOperation),
   value: SearchFilterValueSchema,
+  include_sub_institutes: z.boolean().optional(),
 }).strict();
 
 const SearchFilterSchema = z.object({

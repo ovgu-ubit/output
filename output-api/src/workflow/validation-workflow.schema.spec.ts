@@ -78,6 +78,23 @@ describe('validateValidationWorkflow', () => {
         });
     });
 
+    it.each([false, true])('preserves include_sub_institutes: %p in the target filter', include_sub_institutes => {
+        const target_filter = { expressions: [{
+            op: JoinOperation.AND,
+            key: 'institute_id',
+            comp: CompareOperation.EQUALS,
+            value: 42,
+            include_sub_institutes,
+        }] };
+
+        expect(validateValidationWorkflow({
+            workflow_id: 'validation-institute',
+            label: 'Validation',
+            target: 'publication',
+            target_filter,
+        }).target_filter).toEqual(target_filter);
+    });
+
     it('rejects unknown validation targets', () => {
         expectValidationFailure(() => validateValidationWorkflow({
             workflow_id: 'validation-2',
