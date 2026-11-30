@@ -240,18 +240,24 @@ export class StatisticsService {
         const normalizedFilterOptions = this.cloneFilterOptions(filterOptions);
         if (!normalizedFilterOptions) return normalizedFilterOptions;
 
-        if (normalizedFilterOptions.instituteId !== undefined) {
-            const instituteIds = normalizedFilterOptions.instituteId as Array<number | null>;
-            const expandedIds = await this.instituteService.findInstituteIdsIncludingSubInstitutes(instituteIds.filter((id): id is number => typeof id === 'number'));
-            if (instituteIds.some(id => id == null)) normalizedFilterOptions.instituteId = [...expandedIds, null] as unknown as number[];
-            else normalizedFilterOptions.instituteId = expandedIds;
-        }
+        for (const [subtreeKey, directKey] of [
+            ['instituteId', 'directInstituteId'],
+            ['notInstituteId', 'notDirectInstituteId'],
+        ] as const) {
+            const subtreeIds = normalizedFilterOptions[subtreeKey];
+            const directIds = normalizedFilterOptions[directKey];
+            if (directIds !== undefined && (!Array.isArray(directIds)
+                || directIds.some(id => !Number.isInteger(id) || id < 1 || id > 2147483647))) {
+                throw createInvalidRequestHttpException('Direct institute filters require valid institute IDs.');
+            }
+            if (subtreeIds === undefined && !directIds?.length) continue;
 
-        if (normalizedFilterOptions.notInstituteId !== undefined) {
-            const instituteIds = normalizedFilterOptions.notInstituteId as Array<number | null>;
-            const expandedIds = await this.instituteService.findInstituteIdsIncludingSubInstitutes(instituteIds.filter((id): id is number => typeof id === 'number'));
-            if (instituteIds.some(id => id == null)) normalizedFilterOptions.notInstituteId = [...expandedIds, null] as unknown as number[];
-            else normalizedFilterOptions.notInstituteId = expandedIds;
+            const expandedIds = subtreeIds === undefined ? [] : await this.instituteService.findInstituteIdsIncludingSubInstitutes(
+                subtreeIds.filter((id): id is number => typeof id === 'number'),
+            );
+            const ids: (number | null)[] = [...new Set([...expandedIds, ...(directIds ?? [])])];
+            if (subtreeIds?.some(id => id == null)) ids.push(null);
+            normalizedFilterOptions[subtreeKey] = ids;
         }
 
         return normalizedFilterOptions;

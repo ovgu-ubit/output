@@ -88,20 +88,12 @@ export class StatisticsService {
       })))
   }
 
-  institute(year: number, costs: boolean, filterOptions?: FilterOptions) {
-    return this.instituteStatistic(year, costs, GROUP.INSTITUTE_CORRESPONDING, filterOptions);
-  }
-
   instituteHierarchy(year: number, costs: boolean, filterOptions?: FilterOptions) {
-    return this.instituteStatistic(year, costs, GROUP.INSTITUTE_CORRESPONDING_ORIGINAL, filterOptions);
-  }
-
-  private instituteStatistic(year: number, costs: boolean, group: GROUP, filterOptions?: FilterOptions) {
     return this.http.post<{ institute_corr: string | null, institute_corr_id: number | null, value: number | string }[]>(this.runtimeConfigService.getValue("api") + 'statistics/publication_statistic',
       {
         year,
         statistic: costs ? STATISTIC.NET_COSTS : STATISTIC.COUNT,
-        group: [group],
+        group: [GROUP.INSTITUTE_CORRESPONDING_ORIGINAL],
         timeframe: TIMEFRAME.CURRENT_YEAR,
         filterOptions
       })

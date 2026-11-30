@@ -162,4 +162,16 @@ integration('Institute comparison on isolated PostgreSQL', () => {
         expect(rows.map(row => [row.institute_corr_id, Number(row.value)]).sort((left, right) => left[0] - right[0]))
             .toEqual([[mathematics.id, 10], [analysis.id, 100]]);
     });
+
+    it('filters reports by an institute branch or by its direct assignments', async () => {
+        const group = [GROUP.LOCK];
+        const time = TIMEFRAME.CURRENT_YEAR;
+        expect(await statistics.getPublicationStatistic(2026, STATISTIC.COUNT, group, time,
+            { instituteId: [mathematics.id] })).toEqual([expect.objectContaining({ value: 2 })]);
+        expect(await statistics.getPublicationStatistic(2026, STATISTIC.COUNT, group, time,
+            { directInstituteId: [mathematics.id] })).toEqual([expect.objectContaining({ value: 1 })]);
+        expect(await statistics.getPublicationStatistic(2026, STATISTIC.COUNT, group, time,
+            { notInstituteId: [medicine.id], notDirectInstituteId: [mathematics.id] }))
+            .toEqual([expect.objectContaining({ value: 5 })]);
+    });
 });

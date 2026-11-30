@@ -8,14 +8,6 @@
     min-width: 0;
 }
 
-.institute-hierarchy-actions {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
 .institute-sunburst {
     height: clamp(300px, 65vw, 540px);
     max-width: 850px;

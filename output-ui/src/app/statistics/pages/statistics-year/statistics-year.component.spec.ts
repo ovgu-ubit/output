@@ -2,22 +2,22 @@ import type { MockedObject } from "vitest";
 import { ActivatedRoute } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { of } from 'rxjs';
+import { color } from 'echarts/core';
 import type { Institute } from '@output/interfaces';
 import { StatisticsService } from '../../statistics.service';
 import { InstituteService } from 'src/app/services/entities/institute.service';
 import { StatisticsYearComponent } from './statistics-year.component';
-import type { InstituteSunburstNode } from './institute-sunburst';
+import { buildInstituteSunburst, type InstituteSunburstNode } from './institute-sunburst';
 
 describe('StatisticsYearComponent', () => {
     let component: StatisticsYearComponent;
-    let statService: MockedObject<Pick<StatisticsService, 'corresponding' | 'locked' | 'institute' | 'instituteHierarchy' | 'oaCat' | 'publisher' | 'pub_type' | 'contract' | 'costCenter'>>;
+    let statService: MockedObject<Pick<StatisticsService, 'corresponding' | 'locked' | 'instituteHierarchy' | 'oaCat' | 'publisher' | 'pub_type' | 'contract' | 'costCenter'>>;
     let getInstitutes: MockedObject<Pick<InstituteService, 'getAll'>>['getAll'];
 
     beforeEach(() => {
         statService = {
             corresponding: vi.fn().mockName("StatisticsService.corresponding"),
             locked: vi.fn().mockName("StatisticsService.locked"),
-            institute: vi.fn().mockName("StatisticsService.institute"),
             instituteHierarchy: vi.fn().mockName("StatisticsService.instituteHierarchy"),
             oaCat: vi.fn().mockName("StatisticsService.oaCat"),
             publisher: vi.fn().mockName("StatisticsService.publisher"),
@@ -28,7 +28,6 @@ describe('StatisticsYearComponent', () => {
 
         statService.corresponding.mockReturnValue(of([{ corresponding: true, value: 1000 }]));
         statService.locked.mockReturnValue(of([{ locked: true, value: 400 }]));
-        statService.institute.mockReturnValue(of([]));
         statService.instituteHierarchy.mockReturnValue(of([]));
         statService.oaCat.mockReturnValue(of([]));
         statService.publisher.mockReturnValue(of([]));
@@ -48,7 +47,7 @@ describe('StatisticsYearComponent', () => {
         };
 
         getInstitutes = vi.fn<InstituteService['getAll']>().mockReturnValue(of([]));
-        const instituteService = { getComparisonLevels: () => of([0, 1, 2, 3]), getAll: getInstitutes } as unknown as InstituteService;
+        const instituteService = { getAll: getInstitutes } as unknown as InstituteService;
         component = new StatisticsYearComponent(route, statService as unknown as StatisticsService, snackBar as unknown as MatSnackBar, instituteService);
         component.year = 2025;
     });
@@ -59,30 +58,39 @@ describe('StatisticsYearComponent', () => {
         expect(statService.locked).toHaveBeenCalledWith(2025, true, component.filter);
     });
 
-    it('filters every chart by the selected comparison group and resets it when the level changes', () => {
+    it('filters every chart by the clicked institute ID and supports right-click exclusions', () => {
         component.filter = { locked: true };
-        statService.institute.mockReturnValue(of([{ id: 1, institute: 'OVGU (direkt)', value: 2 }]));
-        component.setInstituteLevel(2);
+        const preventDefault = vi.fn();
+        const branch = { seriesType: 'sunburst', data: { instituteId: 3, fullName: 'Fakultät für Mathematik' } };
+        const child = { seriesType: 'sunburst', data: { instituteId: 5, fullName: 'Institut für Analysis' },
+            event: { event: { preventDefault } } };
+        component.onChartClick(branch);
+        for (const request of Object.values(statService)) {
+            expect(request).toHaveBeenLastCalledWith(2025, false, { instituteId: [3], locked: true });
+        }
 
-        expect(statService.institute).toHaveBeenLastCalledWith(2025, false, { instituteLevel: 2, locked: true });
-        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, { locked: true });
-        expect(statService.instituteHierarchy).toHaveBeenLastCalledWith(2025, false, { locked: true });
-        component.applyFilter('Institut', 'OVGU (direkt)');
-        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, {
-            instituteLevel: 2, instituteGroupId: [1], locked: true,
-        });
-        expect(statService.instituteHierarchy).toHaveBeenLastCalledWith(2025, false, {
-            instituteLevel: 2, instituteGroupId: [1], locked: true,
-        });
-        component.applyAntiFilter('Institut', 'Unbekannt');
-        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, {
-            instituteLevel: 2, instituteGroupId: [1], notInstituteGroupId: [null], locked: true,
-        });
+        component.onChartContextMenu(child);
+        expect(preventDefault).toHaveBeenCalled();
+        for (const request of Object.values(statService)) {
+            expect(request).toHaveBeenLastCalledWith(2025, false, { instituteId: [3], notInstituteId: [5], locked: true });
+        }
+        component.removeFilter(component.filterChips.find(chip => chip.key === 'notInstituteId'));
+        expect(statService.instituteHierarchy).toHaveBeenLastCalledWith(2025, false, { instituteId: [3], locked: true });
+    });
 
-        component.setInstituteLevel(1);
-        expect(component.filterChips).toEqual([]);
-        expect(statService.institute).toHaveBeenLastCalledWith(2025, false, { instituteLevel: 1, locked: true });
-        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, { locked: true });
+    it('applies the exact institute when the direct segment is clicked', () => {
+        const subtree = { seriesType: 'sunburst', data: { instituteId: 3, fullName: 'FMA' } };
+        const direct = { seriesType: 'sunburst', data: { instituteId: 3, direct: true, fullName: 'FMA (direkt)' } };
+        component.onChartClick(subtree);
+        component.onChartClick(direct);
+
+        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, { directInstituteId: [3] });
+        expect(component.filterChips).toEqual([{ key: 'directInstituteId', text: 'Institut: FMA (direkt)' }]);
+
+        component.onChartContextMenu(direct);
+        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, { directInstituteId: [3], notDirectInstituteId: [3] });
+        component.onChartClick({ seriesType: 'sunburst', data: { instituteId: null, fullName: 'Unbekannt' } });
+        expect(statService.publisher).toHaveBeenLastCalledWith(2025, false, { instituteId: [null], notDirectInstituteId: [3] });
     });
 
     it('builds a separate sunburst with children, direct assignments and unassigned publications', () => {
@@ -95,21 +103,20 @@ describe('StatisticsYearComponent', () => {
             { id: 3, institute: analysis.label, value: 5 },
             { id: null, institute: null, value: 1 },
         ]));
-        component.setInstituteLevel(1);
+        component.loadData(false);
 
-        expect(statService.institute).toHaveBeenLastCalledWith(2025, false, { instituteLevel: 1 });
         expect(statService.instituteHierarchy).toHaveBeenLastCalledWith(2025, false, {});
         expect(component.instituteHierarchyOptions.series[0]).toMatchObject({
             type: 'sunburst',
-            nodeClick: 'rootToNode',
+            nodeClick: false,
             data: [
-                { id: 'institute-1', name: 'OVGU', value: 7, children: [
-                    { id: 'institute-2', name: 'FMA', value: 7, children: [
-                        { id: 'institute-3', value: 5 },
-                        { id: 'institute-2-direct', name: 'Direkt', value: 2 },
+                { id: 'institute-1', instituteId: 1, name: 'OVGU', value: 7, children: [
+                    { id: 'institute-2', instituteId: 2, name: 'FMA', value: 7, children: [
+                        { id: 'institute-3', instituteId: 3, value: 5 },
+                        { id: 'institute-2-direct', instituteId: 2, direct: true, name: 'Direkt', value: 2 },
                     ] },
                 ] },
-                { id: 'unknown', name: 'Unbekannt', value: 1 },
+                { id: 'unknown', instituteId: null, name: 'Unbekannt', value: 1 },
             ],
         });
     });
@@ -130,6 +137,42 @@ describe('StatisticsYearComponent', () => {
         expect(node).toMatchObject({ value: 40, total: 20 });
         expect(tooltip.formatter({ data: node.children[0] })).toMatch(/-10,00\s*€/);
         expect(tooltip.formatter({ data: node })).toMatch(/20,00\s*€/);
+    });
+
+    it('keeps faculty colors across filters and lightens descendant and direct segments', () => {
+        const root: Institute = { id: 1, label: 'OVGU' };
+        const medicine: Institute = { id: 2, label: 'Fakultät für Medizin', super_institute: root };
+        const group: Institute = { id: 3, label: 'OVGU ohne FME', super_institute: root };
+        const maths: Institute = { id: 4, label: 'Fakultät für Mathematik', super_institute: group };
+        const institute: Institute = { id: 5, label: 'Institut für Analysis', super_institute: maths };
+        const department: Institute = { id: 6, label: 'Arbeitsgruppe Analysis', super_institute: institute };
+        const institutes = [root, medicine, group, maths, institute, department];
+        const rows = [medicine, maths, department].map(unit => ({ id: unit.id, institute: unit.label, value: 1 }));
+        const [overview] = buildInstituteSunburst(institutes, rows);
+        const [medicineNode, groupNode] = overview.children;
+        const [mathsNode] = groupNode.children;
+        const [instituteNode, directNode] = mathsNode.children;
+        const [departmentNode] = instituteNode.children;
+
+        const mathsColor = mathsNode.itemStyle.color;
+        expect(mathsColor).not.toBe(medicineNode.itemStyle.color);
+        expect(mathsColor).not.toBe(groupNode.itemStyle.color);
+        expect(instituteNode.itemStyle.color).toBe(color.lift(mathsColor, 0.2));
+        expect(departmentNode.itemStyle.color).toBe(color.lift(mathsColor, 0.4));
+        expect(directNode.itemStyle.color).toBe(instituteNode.itemStyle.color);
+
+        const [filtered] = buildInstituteSunburst(institutes, rows.slice(1));
+        expect(filtered.children[0].children[0].itemStyle.color).toBe(mathsColor);
+    });
+
+    it('uses 15 distinct faculty colors before repeating the palette', () => {
+        const institutes: Institute[] = Array.from({ length: 15 }, (_, index) => ({
+            id: index + 1, label: `Fakultät ${index + 1}`,
+        }));
+        const rows = institutes.map(({ id, label }) => ({ id, institute: label, value: 1 }));
+        const nodes = buildInstituteSunburst(institutes, rows);
+
+        expect(new Set(nodes.map(node => node.itemStyle.color)).size).toBe(15);
     });
 
     it('shows euro values in boolean chart tooltips during cost mode', () => {

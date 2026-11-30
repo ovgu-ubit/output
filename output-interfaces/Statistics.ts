@@ -1,8 +1,10 @@
 export interface FilterOptions {
     corresponding?: boolean,
     locked?: boolean,
-    instituteId?: number[],
-    notInstituteId?: number[],
+    instituteId?: (number | null)[],
+    notInstituteId?: (number | null)[],
+    directInstituteId?: number[],
+    notDirectInstituteId?: number[],
     instituteLevel?: number,
     instituteGroupId?: (number | null)[],
     notInstituteGroupId?: (number | null)[],
