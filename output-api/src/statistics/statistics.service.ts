@@ -68,10 +68,11 @@ export class StatisticsService {
         }
         if (instituteLevel !== undefined) await this.instituteService.assertComparisonLevel(instituteLevel);
         const groupByFirstInstitute = by_entity.includes(GROUP.INSTITUTE_FIRST);
-        const groupByCorrespondingInstitute = by_entity.includes(GROUP.INSTITUTE_CORRESPONDING);
+        const originalCorrespondingInstitute = by_entity.includes(GROUP.INSTITUTE_CORRESPONDING_ORIGINAL);
+        const groupByCorrespondingInstitute = originalCorrespondingInstitute || by_entity.includes(GROUP.INSTITUTE_CORRESPONDING);
         const compareFirst = instituteLevel !== undefined && groupByFirstInstitute;
-        const compareCorresponding = instituteLevel !== undefined
-            && (groupByCorrespondingInstitute || groupFilters.some(({ ids }) => ids?.length));
+        const rollUpCorresponding = instituteLevel !== undefined && groupByCorrespondingInstitute && !originalCorrespondingInstitute;
+        const compareCorresponding = rollUpCorresponding || (instituteLevel !== undefined && groupFilters.some(({ ids }) => ids?.length));
         const firstInstituteId = '(array_remove(tmp.institute_id, NULL))[1]';
         const correspondingInstituteId = 'tmp.institute_id[array_position(tmp.corresponding, true)]';
 
@@ -165,10 +166,10 @@ export class StatisticsService {
         if (groupByCorrespondingInstitute) {
             autPubAlready = true;
             query = query
-                .addSelect(compareCorresponding
+                .addSelect(rollUpCorresponding
                     ? this.comparisonLabel('corr_group', 'corr_institute')
                     : 'tmp.institute[array_position(tmp.corresponding, true)]', 'institute_corr')
-                .addSelect(compareCorresponding ? 'corr_group.id_ancestor' : correspondingInstituteId, 'institute_corr_id')
+                .addSelect(rollUpCorresponding ? 'corr_group.id_ancestor' : correspondingInstituteId, 'institute_corr_id')
                 .addGroupBy("institute_corr")
                 .addGroupBy("institute_corr_id")
                 .addOrderBy("institute_corr")
@@ -185,7 +186,8 @@ export class StatisticsService {
 
         query = this.addStat(query, statistic === STATISTIC.NET_COSTS)
         const compareInstitutes = compareFirst || compareCorresponding;
-        query = this.addFilter(query, autPubAlready || compareInstitutes, normalizedFilterOptions, highlightOptions, highlightInstituteIds, compareInstitutes);
+        query = this.addFilter(query, autPubAlready || compareInstitutes, normalizedFilterOptions, highlightOptions, highlightInstituteIds,
+            compareInstitutes || groupByCorrespondingInstitute);
 
         if (compareInstitutes) {
             query.addCommonTableExpression(instituteComparisonSql(':instituteLevel'), 'institute_comparison')
@@ -197,7 +199,7 @@ export class StatisticsService {
         }
         if (compareCorresponding) {
             query.leftJoin('institute_comparison', 'corr_group', `corr_group.id_descendant = ${correspondingInstituteId}`);
-            if (groupByCorrespondingInstitute) {
+            if (rollUpCorresponding) {
                 query.leftJoin('institute', 'corr_institute', 'corr_institute.id = corr_group.id_ancestor');
             }
             for (const { ids, parameter, predicate } of groupFilters) {

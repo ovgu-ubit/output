@@ -7,7 +7,7 @@ import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { MetaReducer, StoreModule } from '@ngrx/store';
 import { StoreDevtoolsModule } from '@ngrx/store-devtools';
 import * as echarts from 'echarts/core';
-import { BarChart, PieChart, TreemapChart } from 'echarts/charts';
+import { BarChart, PieChart, SunburstChart, TreemapChart } from 'echarts/charts';
 import {
   DatasetComponent,
   GridComponent,
@@ -40,6 +40,7 @@ import { DemoInfoComponent } from './demo-info/demo-info.component';
 echarts.use([
     BarChart,
     PieChart,
+    SunburstChart,
     TreemapChart,
     DatasetComponent,
     GridComponent,

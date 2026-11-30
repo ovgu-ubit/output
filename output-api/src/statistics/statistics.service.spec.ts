@@ -9,7 +9,7 @@ import {  GROUP, STATISTIC, TIMEFRAME  } from '@output/interfaces';
 describe('StatisticsService', () => {
     let service: StatisticsService;
     let repository: { createQueryBuilder: jest.Mock };
-    let instituteService: { findInstituteIdsIncludingSubInstitutes: jest.Mock };
+    let instituteService: { findInstituteIdsIncludingSubInstitutes: jest.Mock; assertComparisonLevel: jest.Mock };
 
     const createQueryBuilderMock = () => {
         const queryBuilder = {
@@ -24,6 +24,8 @@ describe('StatisticsService', () => {
             addOrderBy: jest.fn().mockReturnThis(),
             where: jest.fn().mockReturnThis(),
             andWhere: jest.fn().mockReturnThis(),
+            addCommonTableExpression: jest.fn().mockReturnThis(),
+            setParameter: jest.fn().mockReturnThis(),
             setParameters: jest.fn().mockReturnThis(),
             getRawMany: jest.fn().mockResolvedValue([]),
             expressionMap: {
@@ -41,6 +43,7 @@ describe('StatisticsService', () => {
         };
         instituteService = {
             findInstituteIdsIncludingSubInstitutes: jest.fn(),
+            assertComparisonLevel: jest.fn().mockResolvedValue(undefined),
         };
 
         const module: TestingModule = await Test.createTestingModule({
@@ -52,6 +55,22 @@ describe('StatisticsService', () => {
         }).compile();
 
         service = module.get(StatisticsService);
+    });
+
+    it('groups hierarchy data by the original corresponding institute while applying comparison group filters', async () => {
+        const query = createQueryBuilderMock();
+        repository.createQueryBuilder.mockReturnValue(query);
+        await service.publication_statistic(2026, STATISTIC.COUNT, [GROUP.INSTITUTE_CORRESPONDING_ORIGINAL],
+            TIMEFRAME.CURRENT_YEAR, { instituteLevel: 2, instituteGroupId: [5] });
+
+        expect(instituteService.assertComparisonLevel).toHaveBeenCalledWith(2);
+        expect(query.addSelect).toHaveBeenCalledWith('tmp.institute_id[array_position(tmp.corresponding, true)]', 'institute_corr_id');
+        expect(query.addSelect).not.toHaveBeenCalledWith('corr_group.id_ancestor', 'institute_corr_id');
+        expect(query.leftJoin).toHaveBeenCalledWith('institute_comparison', 'corr_group',
+            'corr_group.id_descendant = tmp.institute_id[array_position(tmp.corresponding, true)]');
+        expect(query.andWhere).toHaveBeenCalledWith(
+            'array_position(CAST(:includedInstituteGroups AS integer[]), corr_group.id_ancestor) IS NOT NULL',
+            { includedInstituteGroups: [5] });
     });
 
     it('expands institute filters with sub institutes before applying the statistics query', async () => {

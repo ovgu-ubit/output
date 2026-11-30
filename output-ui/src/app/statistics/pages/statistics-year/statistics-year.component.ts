@@ -1,11 +1,13 @@
 import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { catchError, Observable, map, merge, of, Subscription } from 'rxjs';
+import { catchError, defer, EMPTY, forkJoin, Observable, map, merge, of, shareReplay, Subscription, tap } from 'rxjs';
 import { EChartsCoreOption } from 'echarts/core';
+import type { SunburstSeriesOption } from 'echarts/charts';
 import { StatisticsService } from 'src/app/statistics/statistics.service';
 import { InstituteService } from 'src/app/services/entities/institute.service';
-import {  FilterOptions  } from '@output/interfaces';
+import { FilterOptions, Institute } from '@output/interfaces';
+import { buildInstituteSunburst, InstituteSunburstNode } from './institute-sunburst';
 
 type ChartDisplayMode = 'pie' | 'treemap';
 
@@ -237,11 +239,16 @@ export class StatisticsYearComponent implements OnInit, OnDestroy {
   filterChips: FilterChip[] = [];
   instituteLevel?: number;
   readonly comparisonLevels$: Observable<number[]>;
+  instituteHierarchyOptions?: EChartsCoreOption;
+  instituteHierarchyStatus = 'Institutshierarchie wird geladen …';
+  instituteHierarchyUsesAbsoluteCosts = false;
+  private readonly instituteTree$: Observable<Institute[]>;
   private dataLoad?: Subscription;
 
   constructor(private route: ActivatedRoute, private statService: StatisticsService, private _snackBar: MatSnackBar,
     instituteService: InstituteService) {
     this.comparisonLevels$ = instituteService.getComparisonLevels().pipe(catchError(() => of([])));
+    this.instituteTree$ = defer(() => instituteService.getAll()).pipe(shareReplay({ bufferSize: 1, refCount: true }));
   }
 
   ngOnInit(): void {
@@ -366,15 +373,80 @@ export class StatisticsYearComponent implements OnInit, OnDestroy {
         this.refreshChartOptions();
       })));
 
-    this.dataLoad = ob$.subscribe({
-      error: err => {
-        this._snackBar.open(`Backend nicht erreichbar`, 'Oh oh!', {
-          panelClass: [`danger-snackbar`],
-          verticalPosition: 'top'
-        });
-        console.log(err);
-      }
-    });
+    ob$ = ob$.pipe(catchError(err => {
+      this._snackBar.open(`Backend nicht erreichbar`, 'Oh oh!', {
+        panelClass: [`danger-snackbar`],
+        verticalPosition: 'top'
+      });
+      console.log(err);
+      return EMPTY;
+    }));
+    this.dataLoad = merge(ob$, this.loadInstituteHierarchy(costs, filter)).subscribe();
+  }
+
+  private loadInstituteHierarchy(costs: boolean, filter: FilterOptions): Observable<unknown> {
+    this.instituteHierarchyOptions = undefined;
+    this.instituteHierarchyStatus = 'Institutshierarchie wird geladen …';
+    this.instituteHierarchyUsesAbsoluteCosts = false;
+
+    return forkJoin({
+      institutes: this.instituteTree$,
+      rows: this.statService.instituteHierarchy(this.year, costs, filter),
+    }).pipe(
+      tap(({ institutes, rows }) => {
+        const nodes = buildInstituteSunburst(institutes, rows);
+        if (nodes.length === 0) {
+          this.instituteHierarchyStatus = 'Für diese Auswahl gibt es keine Werte.';
+          return;
+        }
+        this.instituteHierarchyUsesAbsoluteCosts = costs && rows.some(row => row.value < 0);
+        this.instituteHierarchyOptions = this.createInstituteSunburstOptions(nodes, costs);
+        this.instituteHierarchyStatus = '';
+      }),
+      catchError(() => {
+        this.instituteHierarchyStatus = 'Die Institutshierarchie konnte nicht geladen werden.';
+        return EMPTY;
+      }),
+    );
+  }
+
+  private createInstituteSunburstOptions(data: InstituteSunburstNode[], costs: boolean): EChartsCoreOption {
+    const amountFormat = costs
+      ? new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' })
+      : new Intl.NumberFormat('de-DE');
+    const series: SunburstSeriesOption = {
+      type: 'sunburst',
+      radius: ['12%', '94%'],
+      nodeClick: 'rootToNode',
+      sort: 'desc',
+      label: { rotate: 'tangential', minAngle: 14, width: 105, overflow: 'truncate', color: '#182433' },
+      labelLayout: { hideOverlap: true },
+      itemStyle: { borderColor: this.chartBackgroundColor, borderWidth: 1 },
+      emphasis: { focus: 'ancestor' },
+      data,
+    };
+    return {
+      backgroundColor: this.chartBackgroundColor,
+      animationDuration: 300,
+      color: ['#82a9de', '#92c4ae', '#e5b18d', '#baadd8', '#dec979', '#95c3d8'],
+      toolbox: this.eChartToolbox,
+      tooltip: {
+        trigger: 'item',
+        renderMode: 'richText',
+        formatter: ({ data: node }: { data?: InstituteSunburstNode }) => {
+          if (!node?.fullName) return '';
+          const unit = costs ? '' : node.total === 1 ? ' Publikation' : ' Publikationen';
+          return `${node.fullName}\n${amountFormat.format(node.total)}${unit}`;
+        },
+      },
+      series: [series],
+    };
+  }
+
+  resetInstituteHierarchyView(): void {
+    if (this.instituteHierarchyOptions) {
+      this.instituteHierarchyOptions = { ...this.instituteHierarchyOptions };
+    }
   }
 
   setChartDisplayMode(mode: ChartDisplayMode) {

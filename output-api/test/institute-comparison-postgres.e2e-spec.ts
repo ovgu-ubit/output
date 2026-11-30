@@ -152,4 +152,14 @@ integration('Institute comparison on isolated PostgreSQL', () => {
         expect(() => statistics.getPublicationStatistic(2026, STATISTIC.NET_COSTS, group, time, { instituteLevel: 2 }))
             .toThrow();
     });
+
+    it('keeps original institute detail in the hierarchy while filtering through a comparison group', async () => {
+        const groups = [GROUP.INSTITUTE_CORRESPONDING_ORIGINAL];
+        const filter = { instituteLevel: 2, instituteGroupId: [mathematics.id] };
+        const rows = await statistics.getPublicationStatistic(2026, STATISTIC.NET_COSTS, groups, TIMEFRAME.CURRENT_YEAR,
+            filter, undefined, { canReadNetCosts: true });
+
+        expect(rows.map(row => [row.institute_corr_id, Number(row.value)]).sort((left, right) => left[0] - right[0]))
+            .toEqual([[mathematics.id, 10], [analysis.id, 100]]);
+    });
 });

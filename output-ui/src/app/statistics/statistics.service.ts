@@ -4,6 +4,12 @@ import { map } from 'rxjs';
 import {  FilterOptions, GROUP, HighlightOptions, STATISTIC, TIMEFRAME  } from '@output/interfaces';
 import { RuntimeConfigService } from '../services/runtime-config.service';
 
+export interface InstituteStatisticRow {
+  id: number | null;
+  institute: string | null;
+  value: number;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -83,17 +89,27 @@ export class StatisticsService {
   }
 
   institute(year: number, costs: boolean, filterOptions?: FilterOptions) {
-    return this.http.post<{ institute_corr: string, institute_corr_id: number, value: number }[]>(this.runtimeConfigService.getValue("api") + 'statistics/publication_statistic',
+    return this.instituteStatistic(year, costs, GROUP.INSTITUTE_CORRESPONDING, filterOptions);
+  }
+
+  instituteHierarchy(year: number, costs: boolean, filterOptions?: FilterOptions) {
+    return this.instituteStatistic(year, costs, GROUP.INSTITUTE_CORRESPONDING_ORIGINAL, filterOptions);
+  }
+
+  private instituteStatistic(year: number, costs: boolean, group: GROUP, filterOptions?: FilterOptions) {
+    return this.http.post<{ institute_corr: string | null, institute_corr_id: number | null, value: number | string }[]>(this.runtimeConfigService.getValue("api") + 'statistics/publication_statistic',
       {
         year,
         statistic: costs ? STATISTIC.NET_COSTS : STATISTIC.COUNT,
-        group: [GROUP.INSTITUTE_CORRESPONDING],
+        group: [group],
         timeframe: TIMEFRAME.CURRENT_YEAR,
         filterOptions
       })
-      .pipe(map(e => e.map(e1 => {
-        return { id: e1.institute_corr_id, institute: e1.institute_corr, value: e1.value }
-      })))
+      .pipe(map(rows => rows.map<InstituteStatisticRow>(row => ({
+        id: row.institute_corr_id,
+        institute: row.institute_corr,
+        value: Number(row.value),
+      }))));
   }
 
   oaCat(year: number, costs: boolean, filterOptions?: FilterOptions) {
