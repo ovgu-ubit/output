@@ -22,6 +22,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { ReportItemService } from '../report-item.service';
 import { ImportService } from './abstract-import';
 import { WorkflowReportService } from '../workflow-report.service';
+import { getPageCountFromRange } from './page-range';
 
 @ImportService({path: 'scopus'})
 @Injectable()
@@ -203,14 +204,8 @@ export class ScopusImportService extends ApiImportOffsetService {
         return {volume, issue, first_page, last_page, article_number};
     }
     protected getPageCount(element: any): number {
-        try {
-            const range = element['prism:pageRange']
-            const split = range.split('-');
-            const res = Number(split[1]) - Number(split[0]) + 1;
-            if (!Number.isNaN(res) && res <= 2147483647) return res; else return null;//max int
-        } catch (err) {
-            return null;
-        }
+        const count = getPageCountFromRange(element?.['prism:pageRange']);
+        return count !== undefined && count <= 2147483647 ? count : null;
     }
     protected getPeerReviewed(element: any): boolean {
         return null;

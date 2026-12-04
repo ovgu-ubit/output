@@ -196,7 +196,10 @@ export class OpenAlexEnrichService extends ApiEnrichDOIService {
     }
     protected getPageCount(element: any): number {
         try {
-            const count = Number(element['biblio']['last_page']) - Number(element['biblio']['first_page']) + 1;
+            const { first_page, last_page } = element?.biblio ?? {};
+            if (first_page == null || last_page == null) return null;
+
+            const count = Number(last_page) - Number(first_page) + 1;
             if (!Number.isNaN(count) && count < 999999) return count;
             else return null;
         } catch (e) { return null; }
