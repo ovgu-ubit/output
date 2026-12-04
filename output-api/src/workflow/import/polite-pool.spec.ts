@@ -70,7 +70,9 @@ describe('polite pool configuration for legacy imports and enriches', () => {
 describe('polite pool workflow templates', () => {
     it.each([
         ['Crossref Import_v3.json', 3, ['url_count', 'url_items'], 'mailto=[SECRET_CROSSREF]'],
+        ['Crossref Import_v4.json', 4, ['url_count', 'url_items'], 'mailto=[SECRET_CROSSREF]'],
         ['Crossref Enrich_v2.json', 2, ['url_doi'], 'mailto=[SECRET_CROSSREF]'],
+        ['Crossref Enrich_v3.json', 3, ['url_doi'], 'mailto=[SECRET_CROSSREF]'],
         ['OpenAlex Import_v3.json', 3, ['url_count', 'url_items'], 'api_key=[SECRET_OPENALEX]'],
         ['OpenAlex Enrich_v3.json', 3, ['url_doi'], 'api_key=[SECRET_OPENALEX]'],
     ])('provides %s with version %i and polite-pool parameters', (file, version, urlKeys, parameter) => {

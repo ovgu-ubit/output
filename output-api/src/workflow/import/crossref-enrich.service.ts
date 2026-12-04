@@ -21,6 +21,8 @@ import { ApiEnrichDOIService, EnrichService } from './api-enrich-doi.service';
 import { ReportItemService } from '../report-item.service';
 import { AppConfigService } from '../../config/app-config.service';
 import { WorkflowReportService } from '../workflow-report.service';
+import { getCrossrefAbstractText } from './crossref-abstract';
+import { getPageCountFromRange } from './page-range';
 
 @EnrichService({path: 'crossref'})
 @Injectable()
@@ -219,13 +221,13 @@ export class CrossrefEnrichService extends ApiEnrichDOIService {
         return res;
     }
     protected getAbstract(element: any): string {
-        return element['abstract'];
+        return getCrossrefAbstractText(element['abstract']);
     }
     protected getCitation(element: any): {volume?:string, issue?: string, first_page?: string, last_page?: string, publisher_location?: string, edition?: string, article_number?: string} {
         return null;
     }
     protected getPageCount(element: any): number {
-        if (element['page'] && element['page'].split('-').length === 2) return Number(element['page'].split('-')[1])-Number(element['page'].split('-')[0])+1
+        return getPageCountFromRange(element['page']);
     }
     protected getPeerReviewed(element: any): boolean {
         return null;
